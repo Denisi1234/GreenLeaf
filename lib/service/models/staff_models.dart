@@ -15,6 +15,7 @@ class AppProfileData {
     required this.sundaySchedule,
     required this.open24Hours,
     this.logoPath,
+    this.currencyCode = 'TSh',
   });
 
   factory AppProfileData.empty() {
@@ -34,6 +35,7 @@ class AppProfileData {
       sundaySchedule: '',
       open24Hours: false,
       logoPath: null,
+      currencyCode: 'TSh',
     );
   }
 
@@ -52,9 +54,11 @@ class AppProfileData {
   final String sundaySchedule;
   final bool open24Hours;
   final String? logoPath;
+  final String currencyCode;
 
   /// Currency used for receipts and reports.
-  String get currency => 'TSh';
+  String get currency =>
+      currencyCode.trim().isEmpty ? 'TSh' : currencyCode.trim();
 
   AppProfileData copyWith({
     String? storeName,
@@ -72,6 +76,8 @@ class AppProfileData {
     String? sundaySchedule,
     bool? open24Hours,
     String? logoPath,
+    bool clearLogoPath = false,
+    String? currencyCode,
   }) {
     return AppProfileData(
       storeName: storeName ?? this.storeName,
@@ -88,7 +94,8 @@ class AppProfileData {
       saturdayClose: saturdayClose ?? this.saturdayClose,
       sundaySchedule: sundaySchedule ?? this.sundaySchedule,
       open24Hours: open24Hours ?? this.open24Hours,
-      logoPath: logoPath ?? this.logoPath,
+      logoPath: clearLogoPath ? null : (logoPath ?? this.logoPath),
+      currencyCode: currencyCode ?? this.currencyCode,
     );
   }
 }

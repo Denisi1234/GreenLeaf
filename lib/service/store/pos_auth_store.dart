@@ -18,6 +18,7 @@ mixin PosAuthStore on ChangeNotifier {
   PhpApiClient? get cloudApi;
   Map<String, Object?> _staffMemberToMap(StaffMemberData staff);
   List<StaffRoleData> get _staffRoles;
+  StorePreferences get _storePreferences;
   StaffMemberData? get currentUser;
   AppProfileData get profile;
   Future<StaffMemberData> addStaffMember({
@@ -748,6 +749,91 @@ mixin PosAuthStore on ChangeNotifier {
         entityId: member.id,
         entityLabel: member.name,
         summary: 'Reset password for ${member.name}',
+      ),
+    );
+    return true;
+  }
+
+  bool _verifyStaffPin(String staffId, String pin) {
+    final encoded = _storePreferences.staffPins[staffId];
+    if (encoded == null || encoded.isEmpty) return false;
+    final sep = encoded.indexOf('|');
+    if (sep <= 0) return false;
+    final salt = encoded.substring(0, sep);
+    final hash = encoded.substring(sep + 1);
+    return StaffCredentials.verifyPassword(pin.trim(), salt: salt, hash: hash);
+  }
+
+  /// Quickly switches the active register cashier by 4-6 digit PIN without
+  /// signing out of the store or disconnecting cloud sync.
+  Future<StaffMemberData?> switchCashierByPin(String pin) async {
+    final trimmed = pin.trim();
+    if (trimmed.isEmpty) return null;
+    for (final member in _staffMembers) {
+      if (!member.isActive) continue;
+      if (_verifyStaffPin(member.id, trimmed)) {
+        final prevName = currentUser?.name ?? 'Unknown';
+        _currentUserId = member.id;
+        _isLoggedIn = true;
+        _lastAuthError = null;
+        notifyListeners();
+        unawaited(
+          recordAuditEvent(
+            module: AuditModule.settings,
+            action: 'auth.cashier_switched',
+            severity: AuditSeverity.info,
+            entityType: 'Session',
+            entityId: member.id,
+            entityLabel: member.name,
+            summary: 'Switched register cashier from $prevName to ${member.name}',
+          ),
+        );
+        return member;
+      }
+    }
+    _lastAuthError = 'invalid_pin';
+    return null;
+  }
+
+  /// Switches the active register operator to [staffId]. If the target staff
+  /// member has a PIN configured, [pin] must match (unless [bypassPin] is true).
+  Future<bool> switchCashier(
+    String staffId, {
+    String? pin,
+    bool bypassPin = false,
+  }) async {
+    StaffMemberData? target;
+    for (final member in _staffMembers) {
+      if (member.id == staffId) {
+        target = member;
+        break;
+      }
+    }
+    if (target == null || !target.isActive) {
+      _lastAuthError = target == null ? 'user_not_found' : 'account_inactive';
+      return false;
+    }
+    final hasPin = (_storePreferences.staffPins[staffId] ?? '').isNotEmpty;
+    if (hasPin && !bypassPin) {
+      if (pin == null || !_verifyStaffPin(staffId, pin)) {
+        _lastAuthError = 'invalid_pin';
+        return false;
+      }
+    }
+    final prevName = currentUser?.name ?? 'Unknown';
+    _currentUserId = target.id;
+    _isLoggedIn = true;
+    _lastAuthError = null;
+    notifyListeners();
+    unawaited(
+      recordAuditEvent(
+        module: AuditModule.settings,
+        action: 'auth.cashier_switched',
+        severity: AuditSeverity.info,
+        entityType: 'Session',
+        entityId: target.id,
+        entityLabel: target.name,
+        summary: 'Switched register cashier from $prevName to ${target.name}',
       ),
     );
     return true;

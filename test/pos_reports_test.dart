@@ -6,9 +6,17 @@ import 'package:aza_pos/service/pos_order_models.dart';
 import 'package:aza_pos/ui/models/product_item.dart';
 import 'package:aza_pos/ui/reports/pos_report_catalog.dart';
 import 'package:aza_pos/ui/reports/pos_report_data.dart';
-import 'package:aza_pos/ui/reports/advanced_reports_page.dart';
+import 'package:aza_pos/square_pos/core/square_core.dart';
+import 'package:aza_pos/square_pos/reports/square_report_chart_canvas.dart';
+import 'package:aza_pos/square_pos/reports/square_report_export.dart';
+import 'package:aza_pos/square_pos/reports/square_reports_hub_screen.dart';
+import 'package:aza_pos/square_pos/reports/square_report_viewer_screen.dart';
+import 'support/ui_test_fonts.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => configureUiTestFonts());
+
   final data = PosReportData(
     orders: [
       _order('cash', '2026-11-09T23:59:00', 'Cash', unitCost: 30),
@@ -60,32 +68,193 @@ void main() {
     expect(report.rows.single, ['Default Store', 2, 4, 300, null, null]);
   });
 
-  testWidgets('catalog search opens live reports and empty-state guidance',
+  testWidgets('SquareReportsHubScreen search opens SquareReportViewerScreen',
       (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
     final store = PosLocalStore();
-    await tester.runAsync(() => store.setLanguageCode('en'));
     addTearDown(store.dispose);
     await tester.pumpWidget(ChangeNotifierProvider.value(
       value: store,
-      child: const MaterialApp(home: AdvancedReportsPage()),
+      child: MaterialApp(
+        theme: buildSquareTheme(),
+        home: const SquareReportsHubScreen(),
+      ),
     ));
+    await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), 'Detailed Sales');
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(InkWell, 'Detailed Sales').last);
+    await tester.tap(find.text('Detailed Sales').last);
     await tester.pumpAndSettle();
-    expect(find.text('No activity recorded yet'), findsOneWidget);
+    expect(find.byType(SquareReportViewerScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
-    await tester.pageBack();
+  testWidgets(
+      'SquareReportsHubScreen includes Graphical, Accounting, and Multi-Store sections',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = PosLocalStore();
+    addTearDown(store.dispose);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: store,
+      child: MaterialApp(
+        theme: buildSquareTheme(),
+        home: const SquareReportsHubScreen(),
+      ),
+    ));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Detailed Receivings');
+
+    expect(find.text('GRAPHICAL REPORTS'), findsOneWidget);
+    expect(find.text('Charts'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView).first, const Offset(-350, 0));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(InkWell, 'Detailed Receivings').last);
+    expect(find.text('Multi-Store'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView).first, const Offset(350, 0));
     await tester.pumpAndSettle();
-    expect(
-        find.text(
-            'No goods received yet. Record deliveries to build purchase history.'),
-        findsOneWidget);
+    await tester.tap(find.text('Charts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sales Chart'), findsOneWidget);
+    await tester.tap(find.text('Sales Chart'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SquareReportViewerScreen), findsOneWidget);
+    expect(find.byType(SquareReportChartCanvas), findsOneWidget);
+    // Graphical reports render pure full graphs without text record strips/tables
+    expect(find.text('RECORDS'), findsNothing);
+    expect(find.byType(DataTable), findsNothing);
+    // Switch across Bar, Line, and Donut full-graph views cleanly
+    await tester.tap(find.byIcon(Icons.bar_chart_rounded).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.donut_large_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.show_chart_rounded));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'SquareReportChartCanvas renders Bar, Line, and Donut charts with live data cleanly',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    const chartTable = ReportTable(
+      [
+        ReportColumn('Category'),
+        ReportColumn('Sales', money: true),
+      ],
+      [
+        ['2026-12-04', 45000],
+        ['2026-12-05', 25000],
+        ['2026-12-06', 18000],
+      ],
+      chartColumn: 1,
+    );
+    const report = PosReport(
+      'Categories Chart',
+      ReportGroup.graphical,
+      ReportData.categories,
+      chart: true,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildSquareTheme(),
+        home: Scaffold(
+          body: SquareReportChartCanvas(
+            report: report,
+            table: chartTable,
+            rows: chartTable.rows,
+            currency: 'TSh',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Donut default -> tap Bar -> tap Line -> tap Donut
+    expect(find.text('TSh 88,000'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.bar_chart_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.show_chart_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.donut_large_rounded));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // Stress test 12 scrollable bars & 8 long labels on compact height
+    final manyRows = [
+      for (var i = 1; i <= 12; i++) ['Item Category Number $i', i * 10000],
+    ];
+    final manyTable = ReportTable(
+      const [
+        ReportColumn('Item'),
+        ReportColumn('Sales', money: true),
+      ],
+      manyRows,
+      chartColumn: 1,
+    );
+    await tester.binding.setSurfaceSize(const Size(390, 480));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildSquareTheme(),
+        home: Scaffold(
+          body: SquareReportChartCanvas(
+            report: const PosReport(
+              'Items Chart',
+              ReportGroup.graphical,
+              ReportData.items,
+              chart: true,
+            ),
+            table: manyTable,
+            rows: manyRows,
+            currency: 'TSh',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.donut_large_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.show_chart_rounded));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  test('SquareReportExporter generates CSV, Excel, JSON, XML, TXT, and SQL',
+      () async {
+    const table = ReportTable(
+      [
+        ReportColumn('Item'),
+        ReportColumn('Qty'),
+        ReportColumn('Revenue', money: true),
+      ],
+      [
+        ['Latte', 2, 12000],
+      ],
+    );
+    for (final fmt in [
+      SqExportFormat.csv,
+      SqExportFormat.excel,
+      SqExportFormat.json,
+      SqExportFormat.xml,
+      SqExportFormat.txt,
+      SqExportFormat.sql,
+    ]) {
+      final payload = await SquareReportExporter.buildExport(
+        table: table,
+        title: 'Items Summary',
+        format: fmt,
+      );
+      expect(payload.bytes, isNotEmpty, reason: fmt.name);
+      expect(payload.fileName, endsWith('.${fmt.extension}'));
+    }
   });
 }
 

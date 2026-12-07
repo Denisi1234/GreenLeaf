@@ -44,6 +44,7 @@ class PaymentViewModel extends ChangeNotifier {
   final List<SplitPaymentEntry> _splitPayments = <SplitPaymentEntry>[];
   bool _savingSale = false;
   bool _saleCompleted = false;
+  bool _taxExempt = false;
 
   List<OrderLineItem> get orderLines => _orderLines;
   String? get selectedCustomer => _selectedCustomer;
@@ -54,17 +55,42 @@ class PaymentViewModel extends ChangeNotifier {
   List<SplitPaymentEntry> get splitPayments => _splitPayments;
   bool get savingSale => _savingSale;
   bool get saleCompleted => _saleCompleted;
+  bool get taxExempt => _taxExempt;
 
   double get subtotal =>
       _orderLines.fold(0, (sum, line) => sum + line.totalPrice);
+  double get taxableSubtotal {
+    if (_taxExempt) return 0;
+    final exemptCodes = <String>{};
+    for (final item in store.inventory) {
+      if (item.categoryData['taxExempt'] == true) {
+        exemptCodes.add(item.code);
+      }
+    }
+    var sum = 0.0;
+    for (final line in _orderLines) {
+      final code = line.product.code ?? '';
+      if (code.isNotEmpty && exemptCodes.contains(code)) continue;
+      sum += line.totalPrice;
+    }
+    return sum;
+  }
+
   TaxSettings get taxSettings => store.taxSettings;
   double get appliedDiscount => _discountAmount.clamp(0, subtotal);
   double get netAfterDiscount =>
       (subtotal - appliedDiscount).clamp(0.0, double.infinity).toDouble();
-  double get taxAdded => taxSettings.taxFromNet(netAfterDiscount);
-  double get tax => taxSettings.pricesIncludeTax
-      ? taxSettings.taxFromGross(netAfterDiscount)
-      : taxAdded;
+  double get taxableNet {
+    if (_taxExempt || subtotal <= 0) return 0;
+    return netAfterDiscount * (taxableSubtotal / subtotal);
+  }
+
+  double get taxAdded => _taxExempt ? 0 : taxSettings.taxFromNet(taxableNet);
+  double get tax => _taxExempt
+      ? 0
+      : (taxSettings.pricesIncludeTax
+          ? taxSettings.taxFromGross(taxableNet)
+          : taxAdded);
   double get grandTotal => ((netAfterDiscount + taxAdded) * 100).round() / 100;
   double get totalSplitPaid =>
       _splitPayments.fold<double>(0.0, (sum, p) => sum + p.amount);
@@ -123,11 +149,24 @@ class PaymentViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setTaxExempt(bool value) {
+    if (_taxExempt == value) return;
+    _taxExempt = value;
+    notifyListeners();
+  }
+
+  void setLineDiscount(int index, double percent) {
+    if (index < 0 || index >= _orderLines.length) return;
+    _orderLines[index].discountPercent = percent.clamp(0.0, 100.0).toDouble();
+    notifyListeners();
+  }
+
   void clearAll() {
     _orderLines.clear();
     _discountAmount = 0;
     _discountLabel = null;
     _cashReceived = null;
+    _taxExempt = false;
     _splitPayments.clear();
     notifyListeners();
   }

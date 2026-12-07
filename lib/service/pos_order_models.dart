@@ -39,6 +39,98 @@ class CompletedOrder {
 
   /// Receipt reference printed on customer copies (the order id).
   String get receiptNo => id;
+
+  /// True when the order has been voided, refunded, or cancelled.
+  bool get isReversed =>
+      RegExp(r'void|refund|cancel', caseSensitive: false).hasMatch(status);
+
+  CompletedOrder copyWith({
+    String? id,
+    String? dateTime,
+    String? date,
+    String? time,
+    double? total,
+    String? status,
+    String? cashierName,
+    String? register,
+    String? paymentMethod,
+    double? cashTendered,
+    double? changeDue,
+    List<OrderLine>? lines,
+    String? customerName,
+    double? discountAmount,
+    String? discountLabel,
+  }) {
+    return CompletedOrder(
+      id: id ?? this.id,
+      dateTime: dateTime ?? this.dateTime,
+      date: date ?? this.date,
+      time: time ?? this.time,
+      total: total ?? this.total,
+      status: status ?? this.status,
+      cashierName: cashierName ?? this.cashierName,
+      register: register ?? this.register,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
+      cashTendered: cashTendered ?? this.cashTendered,
+      changeDue: changeDue ?? this.changeDue,
+      lines: lines ?? this.lines,
+      customerName: customerName ?? this.customerName,
+      discountAmount: discountAmount ?? this.discountAmount,
+      discountLabel: discountLabel ?? this.discountLabel,
+    );
+  }
+}
+
+/// Splits a payment method string (single tender or `Split: Cash (...) + ...`)
+/// into exact Cash, Credit, and Non-Cash (Card/Mobile/Bank) amounts.
+({double cash, double credit, double nonCash}) parseSplitTenderAmounts(
+  String paymentMethod,
+  double orderTotal,
+) {
+  final raw = paymentMethod.trim();
+  final lower = raw.toLowerCase();
+  if (lower.startsWith('split:')) {
+    final body = raw.substring(raw.indexOf(':') + 1);
+    final parts = body.split('+');
+    var cash = 0.0;
+    var credit = 0.0;
+    var nonCash = 0.0;
+    final amountPattern = RegExp(r'\(([^)]+)\)');
+    for (final part in parts) {
+      final seg = part.trim();
+      final match = amountPattern.firstMatch(seg);
+      if (match == null) continue;
+      final numeric = match.group(1)!.replaceAll(RegExp(r'[^0-9.]'), '');
+      final amt = double.tryParse(numeric) ?? 0.0;
+      if (amt <= 0) continue;
+      final methodLower = seg.substring(0, match.start).trim().toLowerCase();
+      if (methodLower.contains('cash')) {
+        cash += amt;
+      } else if (methodLower.contains('credit') ||
+          methodLower.contains('debt') ||
+          methodLower.contains('kopesh')) {
+        credit += amt;
+      } else {
+        nonCash += amt;
+      }
+    }
+    if (cash + credit + nonCash > 0.001) {
+      return (
+        cash: cash.clamp(0.0, orderTotal).toDouble(),
+        credit: credit.clamp(0.0, orderTotal).toDouble(),
+        nonCash: nonCash.clamp(0.0, orderTotal).toDouble(),
+      );
+    }
+  }
+  if (lower.contains('credit') ||
+      lower.contains('debt') ||
+      lower.contains('kopesh')) {
+    return (cash: 0.0, credit: orderTotal, nonCash: 0.0);
+  }
+  if (lower.contains('cash')) {
+    return (cash: orderTotal, credit: 0.0, nonCash: 0.0);
+  }
+  return (cash: 0.0, credit: 0.0, nonCash: orderTotal);
 }
 
 /// Single line item within an order.

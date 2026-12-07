@@ -90,15 +90,15 @@ class AccountingEngine {
       if (order.status.trim().toLowerCase() != 'completed') continue;
       final total = order.total;
       final taxPart = tax.taxFromGross(total);
-      final method = order.paymentMethod.toLowerCase();
-      final toCash = method.contains('cash');
-      final toCredit = method.contains('debt') ||
-          method.contains('credit') ||
-          method.contains('kopesh');
-      if (toCredit) {
-        post(receivableCode, AccountType.asset, total);
-      } else {
-        post(toCash ? cashCode : bankCode, AccountType.asset, total);
+      final split = parseSplitTenderAmounts(order.paymentMethod, total);
+      if (split.cash > 0.001) {
+        post(cashCode, AccountType.asset, split.cash);
+      }
+      if (split.credit > 0.001) {
+        post(receivableCode, AccountType.asset, split.credit);
+      }
+      if (split.nonCash > 0.001) {
+        post(bankCode, AccountType.asset, split.nonCash);
       }
       post(salesCode, AccountType.income, 0, total - taxPart);
       if (taxPart > 0) post(taxPayableCode, AccountType.liability, 0, taxPart);

@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "TrackMauzo" "\0"
-            VALUE "FileDescription", "TrackMauzo" "\0"
+            VALUE "FileDescription", "Aza POS" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "TrackMauzo" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 TrackMauzo. All rights reserved." "\0"
             VALUE "OriginalFilename", "trackmauzo.exe" "\0"
-            VALUE "ProductName", "TrackMauzo" "\0"
+            VALUE "ProductName", "Aza POS" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

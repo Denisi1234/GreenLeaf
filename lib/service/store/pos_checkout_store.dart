@@ -57,6 +57,7 @@ mixin PosCheckoutStore on ChangeNotifier {
     double? discountAmount,
     String? discountLabel,
     String paymentMethod = 'Cash',
+    bool taxExempt = false,
   }) async {
     if (_savingCheckout) throw StateError('A sale is already being saved.');
     if (_storePreferences.requireOpenShiftForSales && openShift == null) {
@@ -92,22 +93,37 @@ mixin PosCheckoutStore on ChangeNotifier {
     if (appliedDiscount > 0 && !hasPermission('Discounts')) {
       throw StateError('You do not have permission to apply discounts.');
     }
-    final netAfterDiscount =
-        (subtotal - appliedDiscount).clamp(0.0, double.infinity).toDouble();
-    final taxAdded = _taxSettings.taxFromNet(netAfterDiscount);
-    final total = ((netAfterDiscount + taxAdded) * 100).round() / 100;
-    final isCashSale = paymentMethod.toLowerCase() == 'cash';
-    if (isCashSale && cashTendered < total) {
-      throw StateError('Cash tendered is less than total due.');
-    }
 
     final stockUpdates = <int, InventoryProductItem>{};
     final saleLines = <OrderLine>[];
+    var taxableSubtotal = 0.0;
     for (final line in normalized) {
+      final code = line.product.code ?? '';
+      final isCustomLine = code.startsWith('CUSTOM-');
       final inventoryIndex = _findInventoryIndex(line.product);
+      final effectiveUnitPrice = line.discountPercent > 0 && line.quantity > 0
+          ? line.totalPrice / line.quantity
+          : line.unitPrice;
       if (inventoryIndex == -1) {
-        throw StateError(
-            'Product ${line.product.name} is no longer in inventory.');
+        if (!isCustomLine) {
+          throw StateError(
+              'Product ${line.product.name} is no longer in inventory.');
+        }
+        taxableSubtotal += line.totalPrice;
+        saleLines.add(OrderLine(
+          itemCode: code.isEmpty ? null : code,
+          itemCategory: line.product.category ?? 'Custom',
+          itemName: line.product.name,
+          itemSize: line.product.size,
+          quantity: line.quantity,
+          unitPrice: effectiveUnitPrice.toStringAsFixed(2),
+          unitPriceValue: effectiveUnitPrice,
+          unitCost: 0,
+          artType: line.product.type,
+          imagePath: line.product.imagePath,
+          unit: line.product.unit,
+        ));
+        continue;
       }
       final inventoryItem =
           stockUpdates[inventoryIndex] ?? _allInventory[inventoryIndex];
@@ -115,6 +131,11 @@ mixin PosCheckoutStore on ChangeNotifier {
         throw StateError(
           'Only ${formatStockWithUnit(inventoryItem.stockCount, inventoryItem.unit)} of ${inventoryItem.name} left in stock.',
         );
+      }
+      final isItemTaxExempt =
+          inventoryItem.categoryData['taxExempt'] == true;
+      if (!isItemTaxExempt) {
+        taxableSubtotal += line.totalPrice;
       }
       final nextStock = roundQuantity(
         (inventoryItem.stockCount - line.quantity)
@@ -125,9 +146,6 @@ mixin PosCheckoutStore on ChangeNotifier {
         stockCount: nextStock,
         stockState: _deriveStockState(nextStock),
       );
-      final effectiveUnitPrice = line.discountPercent > 0 && line.quantity > 0
-          ? line.totalPrice / line.quantity
-          : line.unitPrice;
       saleLines.add(OrderLine(
         itemCode: inventoryItem.code,
         itemCategory: inventoryItem.category,
@@ -143,6 +161,18 @@ mixin PosCheckoutStore on ChangeNotifier {
       ));
     }
 
+    final netAfterDiscount =
+        (subtotal - appliedDiscount).clamp(0.0, double.infinity).toDouble();
+    final taxableRatio = subtotal > 0 ? (taxableSubtotal / subtotal) : 0.0;
+    final taxableNet = netAfterDiscount * taxableRatio;
+    final taxAdded =
+        taxExempt ? 0.0 : _taxSettings.taxFromNet(taxableNet);
+    final total = ((netAfterDiscount + taxAdded) * 100).round() / 100;
+    final isCashSale = paymentMethod.toLowerCase() == 'cash';
+    if (isCashSale && cashTendered + 0.001 < total) {
+      throw StateError('Cash tendered is less than total due.');
+    }
+
     final now = DateTime.now();
     var order = CompletedOrder(
       id: 'ORD-${now.microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32).toRadixString(16)}',
@@ -154,23 +184,26 @@ mixin PosCheckoutStore on ChangeNotifier {
       cashierName: cloudApi?.user['name'] as String? ?? cashierName,
       register: registerName,
       paymentMethod: paymentMethod,
-      cashTendered: isCashSale ? cashTendered : 0,
-      changeDue: isCashSale ? cashTendered - total : 0,
+      cashTendered: isCashSale ? cashTendered : (cashTendered > 0 ? cashTendered : 0),
+      changeDue: isCashSale ? (cashTendered - total).clamp(0.0, double.infinity) : 0,
       customerName: customerName,
       discountAmount: appliedDiscount > 0 ? appliedDiscount : null,
       discountLabel: discountLabel,
       lines: saleLines,
     );
 
+    final splitParts = parseSplitTenderAmounts(paymentMethod, total);
+    final creditChargeAmount = splitParts.credit;
     CustomerData? creditCustomer;
-    if (paymentMethod.toLowerCase() == 'credit' &&
+    if (creditChargeAmount > 0.001 &&
         customerName != null &&
         customerName.trim().isNotEmpty) {
       final customerIndex =
           _customers.indexWhere((customer) => customer.name == customerName);
       if (customerIndex != -1) {
         creditCustomer = _customers[customerIndex].copyWith(
-          debitBalance: _customers[customerIndex].debitBalance + total,
+          debitBalance:
+              _customers[customerIndex].debitBalance + creditChargeAmount,
         );
       } else {
         // Credit taken for a name that is not on file: create the customer so
@@ -180,7 +213,7 @@ mixin PosCheckoutStore on ChangeNotifier {
           id: 'CUST-${now.microsecondsSinceEpoch}',
           name: customerName.trim(),
           phone: '',
-          debitBalance: total,
+          debitBalance: creditChargeAmount,
           createdAt: now,
         );
         _customers.add(creditCustomer);
@@ -228,7 +261,7 @@ mixin PosCheckoutStore on ChangeNotifier {
             customerId: creditCustomer.id,
             customerName: creditCustomer.name,
             type: DebitType.charge,
-            amount: total,
+            amount: creditChargeAmount,
             orderId: order.id,
             recordedBy: order.cashierName,
             note: 'Credit sale ${order.id}',
@@ -286,7 +319,11 @@ mixin PosCheckoutStore on ChangeNotifier {
     return order;
   }
 
-  Future<void> voidOrder(String orderId) async {
+  Future<void> voidOrder(
+    String orderId, {
+    String reason = '',
+    bool restock = true,
+  }) async {
     if (!hasPermission('Process Returns')) {
       throw StateError('You do not have permission to process returns.');
     }
@@ -294,6 +331,8 @@ mixin PosCheckoutStore on ChangeNotifier {
     if (index == -1) return;
 
     final order = _orders[index];
+    if (order.isReversed) return;
+    final cleanReason = reason.trim();
     final db = _cloudApi ?? _database;
     if (db is PosCloudDatabase) {
       await db.deleteOrder(orderId);
@@ -307,14 +346,18 @@ mixin PosCheckoutStore on ChangeNotifier {
           entityId: order.id,
           entityLabel: order.id,
           summary:
-              'Voided ${order.paymentMethod} sale ${order.id} (${order.total.toStringAsFixed(0)} TSh)',
+              'Refunded ${order.paymentMethod} sale ${order.id} (${order.total.toStringAsFixed(0)})${cleanReason.isEmpty ? '' : ' • $cleanReason'}',
           beforeValues: {
             'Status': order.status,
             'Total': order.total.toStringAsFixed(2),
             'Payment': order.paymentMethod,
             'Items': '${order.lines.length}',
           },
-          afterValues: const {'Status': 'Voided'},
+          afterValues: const {'Status': 'Refunded'},
+          metadata: {
+            if (cleanReason.isNotEmpty) 'Reason': cleanReason,
+            'Restocked': restock ? 'Yes' : 'No',
+          },
         ),
       );
       return;
@@ -322,38 +365,45 @@ mixin PosCheckoutStore on ChangeNotifier {
 
     final restoredDeltas = <String, double>{};
 
-    // Restore stock
-    for (final line in order.lines) {
-      final invIndex =
-          _allInventory.indexWhere((item) => item.code == line.itemCode);
-      if (invIndex != -1) {
-        final item = _allInventory[invIndex];
-        final nextStock = roundQuantity(item.stockCount + line.quantity);
-        _allInventory[invIndex] = item.copyWith(
-          stockCount: nextStock,
-          stockState: _deriveStockState(nextStock),
-        );
-        restoredDeltas[item.code] =
-            roundQuantity((restoredDeltas[item.code] ?? 0) + line.quantity);
+    // Restore stock when requested (skip custom keypad lines).
+    if (restock) {
+      for (final line in order.lines) {
+        if ((line.itemCode ?? '').startsWith('CUSTOM-')) continue;
+        final invIndex =
+            _allInventory.indexWhere((item) => item.code == line.itemCode);
+        if (invIndex != -1) {
+          final item = _allInventory[invIndex];
+          final nextStock = roundQuantity(item.stockCount + line.quantity);
+          _allInventory[invIndex] = item.copyWith(
+            stockCount: nextStock,
+            stockState: _deriveStockState(nextStock),
+          );
+          restoredDeltas[item.code] =
+              roundQuantity((restoredDeltas[item.code] ?? 0) + line.quantity);
+        }
       }
     }
 
-    _orders.removeAt(index);
+    _orders[index] = order.copyWith(status: 'Refunded');
     await _reverseVoidedCredit(order);
     _syncProductsFromInventory();
     notifyListeners();
 
     final database = _database;
     if (database is PosHybridDatabase) {
-      await database.replaceInventoryLocal(_allInventory, _activeStoreId);
-      await database.deleteOrder(orderId);
+      if (restock && restoredDeltas.isNotEmpty) {
+        await database.replaceInventoryLocal(_allInventory, _activeStoreId);
+      }
+      await database.markOrderVoided(orderId, status: 'Refunded');
     } else {
-      await database.adjustInventoryStock(
-        restoredDeltas,
-        _activeStoreId,
-        lowStockThreshold: _storePreferences.lowStockThreshold,
-      );
-      await database.deleteOrder(orderId);
+      if (restock && restoredDeltas.isNotEmpty) {
+        await database.adjustInventoryStock(
+          restoredDeltas,
+          _activeStoreId,
+          lowStockThreshold: _storePreferences.lowStockThreshold,
+        );
+      }
+      await database.updateOrderStatus(orderId, 'Refunded');
     }
 
     unawaited(
@@ -365,7 +415,7 @@ mixin PosCheckoutStore on ChangeNotifier {
         entityId: order.id,
         entityLabel: order.id,
         summary:
-            'Voided ${order.paymentMethod} sale ${order.id} (${order.total.toStringAsFixed(0)} TSh) and restored stock',
+            'Refunded ${order.paymentMethod} sale ${order.id} (${order.total.toStringAsFixed(0)})${restock ? ' & restored stock' : ''}${cleanReason.isEmpty ? '' : ' • $cleanReason'}',
         beforeValues: {
           'Status': order.status,
           'Total': order.total.toStringAsFixed(2),
@@ -373,15 +423,21 @@ mixin PosCheckoutStore on ChangeNotifier {
           if (order.customerName != null && order.customerName!.isNotEmpty)
             'Customer': order.customerName!,
         },
-        afterValues: const {'Status': 'Voided'},
+        afterValues: const {'Status': 'Refunded'},
+        metadata: {
+          if (cleanReason.isNotEmpty) 'Reason': cleanReason,
+          'Restocked': restock ? 'Yes' : 'No',
+        },
       ),
     );
   }
 
-  /// Removes the ledger charge created by a credit sale that is being voided
-  /// and reduces the customer's outstanding balance accordingly.
+  /// Removes the ledger charge created by a credit (or split-credit) sale
+  /// that is being refunded and reduces the customer's outstanding balance.
   Future<void> _reverseVoidedCredit(CompletedOrder order) async {
-    if (order.paymentMethod.toLowerCase() != 'credit') return;
+    final creditPortion =
+        parseSplitTenderAmounts(order.paymentMethod, order.total).credit;
+    if (creditPortion <= 0.001) return;
     final name = order.customerName;
     if (name == null || name.trim().isEmpty) return;
 
@@ -389,7 +445,7 @@ mixin PosCheckoutStore on ChangeNotifier {
     if (index == -1) return;
 
     final customer = _customers[index];
-    final remaining = customer.debitBalance - order.total;
+    final remaining = customer.debitBalance - creditPortion;
     _customers[index] = customer.copyWith(
       debitBalance: remaining > 0 ? remaining : 0,
     );
@@ -401,6 +457,27 @@ mixin PosCheckoutStore on ChangeNotifier {
       _activeStoreId,
     );
     await _persistDebitEntries();
+  }
+
+  /// Copies an existing order's items back into the active cart without
+  /// refunding the original sale (Square "Ring up again" behavior).
+  Future<int> duplicateOrderToCart(String orderId) async {
+    final order = _orders.firstWhere((o) => o.id == orderId);
+    var addedLines = 0;
+    for (final line in order.lines) {
+      final invIndex = _findInventoryIndex(line.product);
+      final product = invIndex != -1
+          ? _toProductItem(_allInventory[invIndex])
+          : line.product;
+      final customPrice =
+          (product.priceValue - line.unitPriceValue).abs() > 0.001
+              ? line.unitPriceValue
+              : null;
+      if (addToCartQuantity(product, line.quantity, customPrice: customPrice)) {
+        addedLines++;
+      }
+    }
+    return addedLines;
   }
 
   Future<void> reopenOrderForEdit(String orderId) async {
@@ -431,12 +508,12 @@ mixin PosCheckoutStore on ChangeNotifier {
         entityId: order.id,
         entityLabel: order.id,
         summary:
-            'Reopened sale ${order.id} (${order.total.toStringAsFixed(0)} TSh) back into active cart',
+            'Reopened sale ${order.id} (${order.total.toStringAsFixed(0)}) back into active cart',
       ),
     );
 
     // 3. Void the original order
-    await voidOrder(orderId);
+    await voidOrder(orderId, reason: 'Reopened for edit');
   }
 
   String _formatDate(DateTime dateTime) {

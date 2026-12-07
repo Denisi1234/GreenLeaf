@@ -16,7 +16,9 @@ mixin PosSettingsStore on ChangeNotifier {
   set _languageCode(String value);
   bool get _hasCompletedOnboarding;
   set _hasCompletedOnboarding(bool value);
+  AppProfileData get _profile;
   set _profile(AppProfileData value);
+  StaffMemberData? get currentUser;
   bool hasPermission(String permission);
   Future<void> _recalculateStockStates();
   Future<AuditLogEntry> recordAuditEvent({
@@ -113,21 +115,7 @@ mixin PosSettingsStore on ChangeNotifier {
     final nextTheme = StorePreferences.themeOptions.contains(normalized)
         ? normalized
         : StorePreferences.defaultAppTheme;
-    final current = _storePreferences;
-    _storePreferences = StorePreferences(
-      lowStockThreshold: current.lowStockThreshold,
-      dateFormat: current.dateFormat,
-      timeFormat: current.timeFormat,
-      autoDailySmsReport: current.autoDailySmsReport,
-      dailySmsTime: current.dailySmsTime,
-      lastDailySmsDate: current.lastDailySmsDate,
-      defaultRegisterName: current.defaultRegisterName,
-      thermalPrinterName: current.thermalPrinterName,
-      thermalPrinterAddress: current.thermalPrinterAddress,
-      thermalPaperWidthMm: current.thermalPaperWidthMm,
-      openCashDrawerOnPrint: current.openCashDrawerOnPrint,
-      enableAdvancedAccounting: current.enableAdvancedAccounting,
-      requireOpenShiftForSales: current.requireOpenShiftForSales,
+    _storePreferences = _storePreferences.copyWith(
       appTheme: nextTheme,
       themeDefaultVersion: StorePreferences.currentThemeDefaultVersion,
     );
@@ -137,6 +125,96 @@ mixin PosSettingsStore on ChangeNotifier {
     } catch (_) {}
   }
 
+  bool isFavoriteProduct(String code) {
+    final key = code.trim();
+    if (key.isEmpty) return false;
+    return _storePreferences.favoriteProductCodes.contains(key);
+  }
+
+  /// Pins or unpins a product SKU on the Checkout Favorites grid.
+  Future<void> toggleFavoriteProduct(String code) async {
+    final key = code.trim();
+    if (key.isEmpty) return;
+    final next = List<String>.from(_storePreferences.favoriteProductCodes);
+    if (next.contains(key)) {
+      next.remove(key);
+    } else {
+      next.add(key);
+    }
+    _storePreferences = _storePreferences.copyWith(favoriteProductCodes: next);
+    notifyListeners();
+    try {
+      await _writeUiConfig();
+    } catch (_) {}
+  }
+
+  /// Sets the default checkout tab mode (`keypad`, `library`, or `favorites`).
+  Future<void> setDefaultCheckoutMode(String mode) async {
+    final normalized = mode.trim().toLowerCase();
+    if (!StorePreferences.checkoutModeOptions.contains(normalized)) return;
+    _storePreferences =
+        _storePreferences.copyWith(defaultCheckoutMode: normalized);
+    notifyListeners();
+    try {
+      await _writeUiConfig();
+    } catch (_) {}
+  }
+
+  /// Persists the owner's preferred phone number for Daily SMS reports.
+  Future<void> setOwnerSmsPhone(String phone) async {
+    if (!hasPermission('System Settings')) {
+      throw StateError('You do not have permission to change system settings.');
+    }
+    _storePreferences =
+        _storePreferences.copyWith(ownerSmsPhone: phone.trim());
+    notifyListeners();
+    try {
+      await _writeUiConfig();
+    } catch (_) {}
+  }
+
+  bool hasStaffPin(String staffId) {
+    final value = _storePreferences.staffPins[staffId];
+    return value != null && value.trim().isNotEmpty;
+  }
+
+  bool get hasAnyStaffPins => _storePreferences.staffPins.isNotEmpty;
+
+  /// Sets or clears a 4-6 digit quick-switch register PIN for a staff member.
+  Future<void> setStaffPin(String staffId, String? pin) async {
+    final isSelf = currentUser?.id == staffId;
+    if (!isSelf && !hasPermission('Manage Staff')) {
+      throw StateError('You do not have permission to manage staff.');
+    }
+    final nextPins = Map<String, String>.from(_storePreferences.staffPins);
+    final trimmed = pin?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      nextPins.remove(staffId);
+    } else {
+      if (!RegExp(r'^\d{4,6}$').hasMatch(trimmed)) {
+        throw StateError('PIN must be 4 to 6 digits.');
+      }
+      final creds = StaffCredentials.hashPassword(trimmed);
+      nextPins[staffId] = '${creds.salt}|${creds.hash}';
+    }
+    _storePreferences = _storePreferences.copyWith(staffPins: nextPins);
+    notifyListeners();
+    await _writeUiConfig();
+    unawaited(
+      recordAuditEvent(
+        module: AuditModule.staff,
+        action: trimmed.isEmpty ? 'staff.pin_cleared' : 'staff.pin_updated',
+        severity: AuditSeverity.warning,
+        entityType: 'Staff PIN',
+        entityId: staffId,
+        entityLabel: staffId,
+        summary: trimmed.isEmpty
+            ? 'Cleared register PIN for staff $staffId'
+            : 'Updated register PIN for staff $staffId',
+      ),
+    );
+  }
+
   Future<void> setStorePreferences(StorePreferences preferences) async {
     if (!hasPermission('System Settings')) {
       throw StateError('You do not have permission to change system settings.');
@@ -144,6 +222,9 @@ mixin PosSettingsStore on ChangeNotifier {
     final thresholdChanged =
         _storePreferences.lowStockThreshold != preferences.lowStockThreshold;
     _storePreferences = preferences;
+    if (_profile.currencyCode != preferences.currencyCode) {
+      _profile = _profile.copyWith(currencyCode: preferences.currencyCode);
+    }
     if (thresholdChanged) {
       await _recalculateStockStates();
     }
@@ -189,6 +270,15 @@ mixin PosSettingsStore on ChangeNotifier {
         final savedThemeVersion =
             (map['themeDefaultVersion'] as num?)?.toInt() ?? 0;
         if (savedThemeVersion < StorePreferences.currentThemeDefaultVersion) {
+          final savedTheme =
+              (map['appTheme'] as String?)?.trim().toLowerCase();
+          if (savedTheme == null ||
+              savedTheme == 'graphite' ||
+              !StorePreferences.themeOptions.contains(savedTheme)) {
+            map['appTheme'] = StorePreferences.defaultAppTheme;
+          }
+          map['themeDefaultVersion'] =
+              StorePreferences.currentThemeDefaultVersion;
           migratedThemeDefault = true;
         }
         _storePreferences = StorePreferences.fromJson(map);
@@ -211,8 +301,10 @@ mixin PosSettingsStore on ChangeNotifier {
           if (cloudThemeVersion < StorePreferences.currentThemeDefaultVersion) {
             final savedTheme =
                 (cloudMap['appTheme'] as String?)?.trim().toLowerCase();
-            if (!StorePreferences.themeOptions.contains(savedTheme)) {
-              cloudMap.remove('appTheme');
+            if (savedTheme == null ||
+                savedTheme == 'graphite' ||
+                !StorePreferences.themeOptions.contains(savedTheme)) {
+              cloudMap['appTheme'] = StorePreferences.defaultAppTheme;
             }
             cloudMap['themeDefaultVersion'] =
                 StorePreferences.currentThemeDefaultVersion;
@@ -274,6 +366,11 @@ mixin PosSettingsStore on ChangeNotifier {
     }
     await _database.saveAppProfile(_profileToMap(profile));
     _profile = profile;
+    if (_storePreferences.currencyCode != profile.currencyCode) {
+      _storePreferences =
+          _storePreferences.copyWith(currencyCode: profile.currencyCode);
+      await _writeUiConfig();
+    }
     notifyListeners();
     unawaited(
       recordAuditEvent(

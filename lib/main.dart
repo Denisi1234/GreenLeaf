@@ -1,16 +1,27 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:provider/provider.dart';
 
-import 'service/pos_local_store.dart';
+import 'app.dart';
 import 'service/app_notification_service.dart';
 import 'service/app_update_service.dart';
-import 'app.dart';
-import 'ui/widgets/app_design.dart';
+import 'service/pos_local_store.dart';
+import 'square_pos/auth/square_auth_gate.dart';
+import 'square_pos/auth/square_login_screen.dart';
+import 'square_pos/core/square_core.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setSystemUIOverlayStyle(
+    SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+      statusBarBrightness: Brightness.light,
+      systemNavigationBarColor: SqColors.canvas,
+      systemNavigationBarIconBrightness: Brightness.dark,
+    ),
+  );
   try {
     await initializeDateFormatting();
   } catch (e) {
@@ -37,6 +48,9 @@ Future<void> main() async {
   });
 }
 
+/// Seamless single-MaterialApp bootstrapper matching real Square POS cold launch:
+/// pure #FFFFFF handoff from native splash -> minimal launch mark -> crossfade
+/// straight into Welcome / Login / Checkout with zero double-window flash.
 class AppBootstrapper extends StatefulWidget {
   const AppBootstrapper({
     super.key,
@@ -60,83 +74,119 @@ class _AppBootstrapperState extends State<AppBootstrapper> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<void>(
-      future: _initialization,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return MaterialApp(
-            locale: Locale(widget.store.languageCode),
-            supportedLocales: const [Locale('en'), Locale('sw')],
-            localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            debugShowCheckedModeBanner: false,
-            home: const _BootstrapScreen(),
-          );
-        }
-
-        if (snapshot.hasError) {
-          return MaterialApp(
-            locale: Locale(widget.store.languageCode),
-            supportedLocales: const [Locale('en'), Locale('sw')],
-            localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            debugShowCheckedModeBanner: false,
-            home: _BootstrapErrorScreen(
+    return App(
+      home: FutureBuilder<void>(
+        future: _initialization,
+        builder: (context, snapshot) {
+          final Widget child;
+          if (snapshot.connectionState != ConnectionState.done) {
+            child = const _SquareLaunchScreen(key: ValueKey('sq-launch'));
+          } else if (snapshot.hasError) {
+            child = _BootstrapErrorScreen(
+              key: const ValueKey('sq-launch-error'),
               error: snapshot.error,
               isSwahili: widget.store.languageCode == 'sw',
               onRetry: _retry,
-            ),
-          );
-        }
+            );
+          } else {
+            child = const SquareAuthGate(key: ValueKey('sq-auth-gate'));
+          }
 
-        return const App();
-      },
+          return AnimatedSwitcher(
+            duration: const Duration(milliseconds: 280),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (widget, animation) {
+              return FadeTransition(
+                opacity: animation,
+                child: widget,
+              );
+            },
+            child: child,
+          );
+        },
+      ),
     );
   }
 }
 
-class _BootstrapScreen extends StatelessWidget {
-  const _BootstrapScreen();
+class _SquareLaunchScreen extends StatefulWidget {
+  const _SquareLaunchScreen({super.key});
+
+  @override
+  State<_SquareLaunchScreen> createState() => _SquareLaunchScreenState();
+}
+
+class _SquareLaunchScreenState extends State<_SquareLaunchScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _fade;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    )..forward();
+    _fade = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic);
+    _scale = Tween<double>(begin: 0.94, end: 1.0).animate(
+      CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.pageBackground,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+      backgroundColor: SqColors.canvas,
+      body: SafeArea(
+        child: Stack(
           children: [
-            Image.asset(
-              'assets/images/app_logo.png',
-              width: 88,
-              height: 88,
-              fit: BoxFit.contain,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Aza POS',
-              style: TextStyle(
-                color: AppColors.ink,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.5,
+            Center(
+              child: FadeTransition(
+                opacity: _fade,
+                child: ScaleTransition(
+                  scale: _scale,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SquareLogoMark(size: 68),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Aza POS',
+                        style: SqText.pageTitle.copyWith(
+                          fontSize: 22,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'POINT OF SALE',
-              style: TextStyle(
-                color: AppColors.textMuted,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 2.0,
-              ),
-            ),
-            const SizedBox(height: 28),
-            SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                color: AppColors.primary,
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 52,
+              child: Center(
+                child: SizedBox(
+                  width: 112,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(SqRadius.pill),
+                    child: LinearProgressIndicator(
+                      minHeight: 2.5,
+                      backgroundColor: SqColors.pillFill,
+                      color: SqColors.primary,
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
@@ -148,6 +198,7 @@ class _BootstrapScreen extends StatelessWidget {
 
 class _BootstrapErrorScreen extends StatelessWidget {
   const _BootstrapErrorScreen({
+    super.key,
     required this.error,
     required this.isSwahili,
     required this.onRetry,
@@ -160,71 +211,43 @@ class _BootstrapErrorScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.pageBackground,
+      backgroundColor: SqColors.canvas,
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Container(
-              padding: const EdgeInsets.all(28),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(AppRadius.standard),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.error_outline_rounded,
-                    color: AppColors.danger,
-                    size: 44,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    isSwahili
-                        ? 'Aza POS haikuweza kuanza'
-                        : 'Aza POS could not start',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: AppColors.ink,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    error?.toString() ??
-                        (isSwahili
-                            ? 'Hitilafu isiyojulikana wakati wa kuanza'
-                            : 'Unknown error during startup'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: AppColors.textMuted,
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  FilledButton.icon(
-                    onPressed: onRetry,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(160, 46),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.pill),
-                      ),
-                    ),
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: Text(
-                      isSwahili ? 'Jaribu tena' : 'Try again',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ],
-              ),
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.error_outline_rounded,
+                  color: SqColors.negativeFg,
+                  size: 44,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  isSwahili
+                      ? 'Aza POS haikuweza kuanza'
+                      : 'Aza POS could not start',
+                  textAlign: TextAlign.center,
+                  style: SqText.pageTitle.copyWith(fontSize: 19),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  error?.toString() ??
+                      (isSwahili
+                          ? 'Hitilafu isiyojulikana wakati wa kuanza'
+                          : 'Unknown error during startup'),
+                  textAlign: TextAlign.center,
+                  style: SqText.rowSubtitle.copyWith(height: 1.45),
+                ),
+                const SizedBox(height: 24),
+                SqPrimaryPillButton(
+                  label: isSwahili ? 'Jaribu tena' : 'Try again',
+                  onPressed: onRetry,
+                ),
+              ],
             ),
           ),
         ),

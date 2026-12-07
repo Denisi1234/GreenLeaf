@@ -93,24 +93,7 @@ Designed so merchants **never lose sales or inventory records**, even during pow
 
 ## Design System
 
-All screens adhere to the **Aza POS low-glare design system** defined in [`lib/ui/widgets/app_design.dart`](lib/ui/widgets/app_design.dart) and [`lib/ui/widgets/app_theme.dart`](lib/ui/widgets/app_theme.dart).
-
-| Role | Token | Hex | Usage |
-| :--- | :--- | :--- | :--- |
-| **Brand Primary** | `AppColors.primary` | `#22B8C4` | Primary pill CTAs, active tabs, focus accents |
-| **Brand Deep** | `AppColors.primaryDeep` | `#1396A1` | Pressed states, emphasis highlights |
-| **Selling Price / Positive** | `AppColors.successDeep` | `#047857` | Selling prices, revenue gains, paid states |
-| **Page Background** | `AppColors.pageBackground` | `#D6E6F0` | Low-glare canvas across all screens |
-| **Card / Section Surface** | `AppColors.surface` | `#E0EEF5` | Cards, dialogs, form panels (no harsh `#FFFFFF`) |
-| **Header & Navigation** | `AppColors.headerSurface` | `#CBE6F0` | App bars, bottom navigation, desktop rail |
-| **Border & Divider** | `AppColors.border` | `#B0CBDB` | Crisp structural separation |
-| **Text Hierarchy** | `ink` / `textMain` / `textMuted` | `#111827` / `#1F2937` / `#6B7280` | High-contrast readable typography |
-
-**Component Geometry & Typography**:
-- **Inputs & Search**: Sharp corners (`BorderRadius.zero`) for crisp POS data entry
-- **Buttons & Toasts**: Pill radius (`AppRadius.pill`) · minimum `42–44px` touch targets
-- **Containers**: `10px` cards (`AppRadius.standard`), `12px` dialogs, `18px` bottom sheets
-- **Typeface**: `Manrope` across mobile, tablet, and desktop layouts
+The Flutter app uses a single register interface from startup through checkout, receipts, inventory, and settings. Phones use bottom navigation. Wide registers have a sidebar and a persistent sale ticket. Shared controls, colors, and bundled typography live in [the design components](lib/square_pos/core).
 
 ---
 
@@ -120,7 +103,7 @@ All screens adhere to the **Aza POS low-glare design system** defined in [`lib/u
 GreenLeaf/
 ├── android/                  # Android config (com.azapos.app, prod/dev flavors, Kotlin channels)
 │   └── app/src/main/kotlin/  # Native bridges: Bluetooth thermal printer, ML Kit scanner, Keystore
-├── assets/                   # App logo, fonts (Manrope), and navigation icons
+├── assets/                   # Aza logo, bundled Roboto fonts, and onboarding photography
 ├── backend/                  # Modular PHP/MySQL REST API + backend test suite
 │   ├── src/                  # Api.php router, AuthService, OrderService, ResourceRepository, etc.
 │   └── tests/                # PHP integration tests (php backend/tests/api_test.php)
@@ -128,7 +111,7 @@ GreenLeaf/
 │   ├── database/             # SQLite schemas, migrations, WAL config, accounting/sales/supplier DBs
 │   ├── l10n/                 # English & Kiswahili .arb sources + generated Dart catalogs
 │   ├── service/              # PosLocalStore, hybrid cloud sync, outbox, notifications, domain services
-│   ├── ui/                   # Feature screens (auth, home/POS, products, payment, reports, accounting, more)
+│   ├── ui/                   # Domain models, report data, and view models
 │   └── utils/                # Currency, date, and measurement quantity formatters
 ├── test/                     # Flutter unit & widget tests (POS, accounting, reports, measurement sales)
 └── tool/                     # Localization code generator (generate_l10n.dart)

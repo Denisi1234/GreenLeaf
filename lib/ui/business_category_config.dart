@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:aza_pos/ui/models/capability.dart';
-import 'widgets/app_design.dart';
 
 enum BusinessCategory {
   retail,
@@ -50,13 +49,13 @@ class BusinessCategoryConfig {
   String get label => category.displayName;
 
   static BusinessCategoryConfig forCategory(BusinessCategory category) {
-    return BusinessCategoryConfig(
+    return const BusinessCategoryConfig(
       category: BusinessCategory.retail,
-      primaryColor: AppColors.primary,
-      primaryDeepColor: AppColors.primaryDeep,
-      primaryLightColor: AppColors.primaryLight,
-      accentColor: AppColors.ink,
-      surfaceTintColor: AppColors.surfaceSecondary,
+      primaryColor: Color(0xFF000000),
+      primaryDeepColor: Color(0xFF111111),
+      primaryLightColor: Color(0xFFF2F2F2),
+      accentColor: Color(0xFF111111),
+      surfaceTintColor: Color(0xFFF7F7F7),
       dashboardHeadline: 'Retail floor control',
       dashboardHighlights: [
         'Fast-moving items',

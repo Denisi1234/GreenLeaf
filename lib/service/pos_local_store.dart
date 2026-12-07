@@ -534,25 +534,29 @@ class PosLocalStore extends ChangeNotifier
       ..addAll(storedMembers.map(_staffMemberFromMap));
 
     final storedProfile = await _database.loadAppProfile();
-    _profile = storedProfile == null
-        ? AppProfileData.empty()
-        : AppProfileData(
-            storeName: storedProfile['store_name'] as String? ?? '',
-            ownerName: storedProfile['owner_name'] as String? ?? '',
-            roleTitle: storedProfile['role_title'] as String? ?? '',
-            contactNumber: storedProfile['contact_number'] as String? ?? '',
-            emailAddress: storedProfile['email_address'] as String? ?? '',
-            physicalAddress: storedProfile['physical_address'] as String? ?? '',
-            memberSince: storedProfile['member_since'] as String? ?? '',
-            taxId: storedProfile['tax_id'] as String? ?? '',
-            weekdayOpen: storedProfile['weekday_open'] as String? ?? '',
-            weekdayClose: storedProfile['weekday_close'] as String? ?? '',
-            saturdayOpen: storedProfile['saturday_open'] as String? ?? '',
-            saturdayClose: storedProfile['saturday_close'] as String? ?? '',
-            sundaySchedule: storedProfile['sunday_schedule'] as String? ?? '',
-            open24Hours: (storedProfile['open_24_hours'] as int? ?? 0) == 1,
-            logoPath: storedProfile['logo_path'] as String?,
-          );
+    _profile = (storedProfile == null
+            ? AppProfileData.empty()
+            : AppProfileData(
+                storeName: storedProfile['store_name'] as String? ?? '',
+                ownerName: storedProfile['owner_name'] as String? ?? '',
+                roleTitle: storedProfile['role_title'] as String? ?? '',
+                contactNumber: storedProfile['contact_number'] as String? ?? '',
+                emailAddress: storedProfile['email_address'] as String? ?? '',
+                physicalAddress:
+                    storedProfile['physical_address'] as String? ?? '',
+                memberSince: storedProfile['member_since'] as String? ?? '',
+                taxId: storedProfile['tax_id'] as String? ?? '',
+                weekdayOpen: storedProfile['weekday_open'] as String? ?? '',
+                weekdayClose: storedProfile['weekday_close'] as String? ?? '',
+                saturdayOpen: storedProfile['saturday_open'] as String? ?? '',
+                saturdayClose: storedProfile['saturday_close'] as String? ?? '',
+                sundaySchedule:
+                    storedProfile['sunday_schedule'] as String? ?? '',
+                open24Hours:
+                    (storedProfile['open_24_hours'] as int? ?? 0) == 1,
+                logoPath: storedProfile['logo_path'] as String?,
+              ))
+        .copyWith(currencyCode: _storePreferences.currencyCode);
 
     final storedExpenses = await _database.loadExpenses(_activeStoreId);
     _expenses

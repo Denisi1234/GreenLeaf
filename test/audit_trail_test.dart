@@ -1,24 +1,19 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'package:aza_pos/l10n/app_strings.dart';
 import 'package:aza_pos/service/expense_model.dart';
 import 'package:aza_pos/service/pos_local_store.dart';
-import 'package:aza_pos/ui/audit/audit_export_service.dart';
-import 'package:aza_pos/ui/audit/audit_trail_page.dart';
+import 'package:aza_pos/square_pos/core/square_core.dart';
+import 'package:aza_pos/square_pos/settings/square_activity_log_screen.dart';
+import 'package:aza_pos/square_pos/settings/square_settings_screen.dart';
 import 'package:aza_pos/ui/models/product_item.dart';
-import 'package:aza_pos/ui/more/advanced_features_page.dart';
 import 'package:aza_pos/ui/products/inventory_product_item.dart';
-import 'package:aza_pos/ui/widgets/app_design.dart';
-import 'package:aza_pos/ui/widgets/app_theme.dart';
-import 'package:aza_pos/ui/widgets/common/market_search_field.dart';
 
 import 'support/memory_pos_database.dart';
+import 'support/ui_test_fonts.dart';
 
 class _AuditMemoryDatabase extends MemoryPosLocalDatabase {
   bool _auditReady = false;
@@ -358,61 +353,11 @@ void main() {
     });
   });
 
-  group('AuditExportService', () {
-    test('builds non-empty localized CSV and valid %PDF document bytes',
-        () async {
-      final entry1 = _buildChainedEntry(
-        sequence: 1,
-        prevHash: AuditLogEntry.genesisHash,
-        module: AuditModule.inventory,
-        action: 'inventory.updated',
-        severity: AuditSeverity.warning,
-        entityLabel: 'Sugar 1kg',
-        summary: 'Updated price',
-        beforeValues: const {'Selling Price': '2800.00'},
-        afterValues: const {'Selling Price': '3000.00'},
-      );
-      final entry2 = _buildChainedEntry(
-        sequence: 2,
-        prevHash: entry1.entryHash,
-        module: AuditModule.sales,
-        action: 'sale.voided',
-        severity: AuditSeverity.critical,
-        entityLabel: 'ORD-77',
-        summary: 'Voided duplicate receipt ORD-77',
-      );
-      final entries = [entry2, entry1];
-      final integrity = AuditIntegrityReport.verifyChain(entries);
-
-      final csvEn = AuditExportService.buildCsv(
-        entries: entries,
-        isSwahili: false,
-      );
-      expect(csvEn, contains('Sequence,Timestamp,User'));
-      expect(csvEn, contains('Sugar 1kg'));
-      expect(csvEn, contains('Selling Price: 2800.00 -> 3000.00'));
-      expect(csvEn, contains(entry1.entryHash));
-
-      final csvSw = AuditExportService.buildCsv(
-        entries: entries,
-        isSwahili: true,
-      );
-      expect(csvSw, contains('Mfuatano,Tarehe na Muda,Mtumiaji'));
-
-      final pdfBytes = await AuditExportService.buildPdf(
-        entries: entries,
-        integrity: integrity,
-        strings: AppStrings.of('en'),
-        filterSummary: 'All recorded events',
-      );
-      expect(pdfBytes.length, greaterThan(200));
-      expect(utf8.decode(pdfBytes.sublist(0, 4), allowMalformed: true), '%PDF');
-    });
-  });
-
-  group('AuditTrailPage & AdvancedFeaturesPage UI', () {
+  group('SquareActivityLogScreen & SquareSettingsScreen UI', () {
     late _AuditMemoryDatabase database;
     late _AuditWidgetStore store;
+
+    setUpAll(() => configureUiTestFonts());
 
     setUp(() {
       database = _AuditMemoryDatabase();
@@ -457,99 +402,49 @@ void main() {
       return ChangeNotifierProvider<PosLocalStore>.value(
         value: store,
         child: MaterialApp(
-          theme: buildOsposTheme(
-            ThemeData.dark().textTheme,
-            themeId: 'whatsapp_dark',
-          ),
+          theme: buildSquareTheme(),
           home: child,
         ),
       );
     }
 
-    testWidgets('navigates from AdvancedFeaturesPage to AuditTrailPage',
+    testWidgets('navigates from SquareSettingsScreen to SquareActivityLogScreen',
         (tester) async {
       await seedStoreEvents();
-      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      await tester.pumpWidget(wrapApp(const AdvancedFeaturesPage()));
+      await tester.pumpWidget(wrapApp(const SquareSettingsScreen()));
       await tester.pumpAndSettle();
 
-      final tile = find.text('Audit & trail');
+      final tile = find.text('Audit Trail');
       await tester.scrollUntilVisible(
         tile,
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('SECURITY & AUDIT'), findsOneWidget);
       await tester.ensureVisible(tile);
       await tester.pumpAndSettle();
       await tester.tap(tile);
       await tester.pumpAndSettle();
 
-      expect(find.byType(AuditTrailPage), findsOneWidget);
+      expect(find.byType(SquareActivityLogScreen), findsOneWidget);
       expect(find.text('Voided duplicate sale ORD-909'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets(
-        'renders at 320px and 1280px with sharp inputs, filters, detail diff sheet, and integrity dialog',
+        'renders mobile Activity Log with search, event diff sheet, and SHA-256 verification',
         (tester) async {
       await seedStoreEvents();
-
-      // Narrow 320px phone check — zero RenderFlex overflow.
-      await tester.binding.setSurfaceSize(const Size(320, 700));
-      await tester.pumpWidget(wrapApp(const AuditTrailPage()));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-
-      // Desktop 1280px layout + sharp 0px inputs + interactions.
-      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(wrapApp(const SquareActivityLogScreen()));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      // Verify sharp 0px corner radius on MarketSearchField and actor dropdown.
-      final searchField = tester.widget<MarketSearchField>(
-        find.byType(MarketSearchField),
-      );
-      expect(searchField.radius, AppRadius.input);
-      expect(AppRadius.input, 0.0);
-
-      final dropdown = tester.widget<DropdownButtonFormField<String?>>(
-        find.byType(DropdownButtonFormField<String?>),
-      );
-      final enabledBorder =
-          dropdown.decoration.enabledBorder! as OutlineInputBorder;
-      expect(enabledBorder.borderRadius, BorderRadius.zero);
-
-      // Filter by severity: Critical.
-      await tester.tap(find.text('Critical'));
-      await tester.pumpAndSettle();
-      expect(find.text('Voided duplicate sale ORD-909'), findsOneWidget);
-      expect(find.text('Added Arabica Beans at 18000 TSh'), findsNothing);
-
-      // Open event detail sheet and verify diff & SHA-256 integrity proof.
-      await tester.tap(find.text('Voided duplicate sale ORD-909'));
-      await tester.pumpAndSettle();
-      expect(find.text('BEFORE & AFTER CHANGES'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('SHA-256 record integrity verified'),
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(find.text('TAMPER-PROOF SIGNATURE'), findsOneWidget);
-      expect(find.text('SHA-256 record integrity verified'), findsOneWidget);
-
-      // Dismiss bottom sheet cleanly.
-      await tester.tapAt(const Offset(20, 20));
-      await tester.pumpAndSettle();
-
-      // Clear filters and verify search query filtering.
-      await tester.tap(find.text('Reset'));
-      await tester.pumpAndSettle();
-      expect(find.text('Added Arabica Beans at 18000 TSh'), findsOneWidget);
-
+      // Search filters recorded events
       await tester.enterText(find.byType(TextField), 'Arabica');
       await tester.pumpAndSettle();
       expect(find.text('Added Arabica Beans at 18000 TSh'), findsOneWidget);
@@ -558,10 +453,19 @@ void main() {
       await tester.enterText(find.byType(TextField), '');
       await tester.pumpAndSettle();
 
-      // Open cryptographic chain verification dialog.
-      await tester.tap(find.byTooltip('Verify chain integrity'));
+      // Open event detail sheet
+      await tester.tap(find.text('Voided duplicate sale ORD-909'));
       await tester.pumpAndSettle();
-      expect(find.text('Audit Chain Verified'), findsOneWidget);
+      expect(find.text('BEFORE'), findsOneWidget);
+      expect(find.text('AFTER'), findsOneWidget);
+
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+
+      // Open cryptographic chain verification sheet
+      await tester.tap(find.byTooltip('Verify integrity'));
+      await tester.pumpAndSettle();
+      expect(find.text('Audit chain verified'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

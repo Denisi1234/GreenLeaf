@@ -329,6 +329,16 @@ mixin PosSalesDatabaseMixin {
     });
   }
 
+  Future<void> updateOrderStatus(String orderId, String status) async {
+    final db = await database;
+    await db.update(
+      'orders',
+      <String, Object?>{'status': status},
+      where: 'id = ?',
+      whereArgs: <Object?>[orderId],
+    );
+  }
+
   Future<void> deleteOrder(String orderId) async {
     final db = await database;
     await db.transaction((txn) async {

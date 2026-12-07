@@ -158,4 +158,12 @@ class ThermalPrinterService {
     );
     await printRawBytes(address: address, bytes: bytes);
   }
+
+  /// Sends a standalone ESC/POS cash drawer kick pulse (`ESC p 0 25 250`).
+  Future<void> openCashDrawer({required String address}) async {
+    await printRawBytes(
+      address: address,
+      bytes: Uint8List.fromList(const <int>[0x1B, 0x70, 0x00, 0x19, 0xFA]),
+    );
+  }
 }

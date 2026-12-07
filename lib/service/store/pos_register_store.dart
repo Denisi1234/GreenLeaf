@@ -272,12 +272,11 @@ mixin PosRegisterStore on ChangeNotifier {
   double cashSalesBetween(DateTime start, DateTime end) {
     var total = 0.0;
     for (final order in _orders) {
+      if (order.isReversed) continue;
       final at = DateTime.tryParse(order.dateTime);
       if (at == null) continue;
       if (at.isBefore(start) || at.isAfter(end)) continue;
-      if (order.paymentMethod.toLowerCase().contains('cash')) {
-        total += order.total;
-      }
+      total += parseSplitTenderAmounts(order.paymentMethod, order.total).cash;
     }
     return total;
   }

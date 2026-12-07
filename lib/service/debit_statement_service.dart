@@ -17,8 +17,9 @@ import 'pos_local_store.dart';
 class DebitStatementService {
   DebitStatementService._();
 
-  static String _formatMoney(double value) {
-    return 'TSh ${NumberFormat('#,##0.00').format(value)}';
+  static String _formatMoney(double value, [String currency = 'TSh']) {
+    final unit = currency.trim().isEmpty ? 'TSh' : currency.trim();
+    return '$unit ${NumberFormat('#,##0.00').format(value)}';
   }
 
   /// Calculates aging days from the oldest unpaid debit charge.
@@ -53,7 +54,7 @@ class DebitStatementService {
     final storeName = store.activeStoreName.isNotEmpty
         ? store.activeStoreName
         : 'Aza POS Store';
-    final amount = _formatMoney(customer.debitBalance);
+    final amount = _formatMoney(customer.debitBalance, store.profile.currency);
 
     if (isSwahili) {
       return 'Hujambo ${customer.name}, tunakukumbusha salio lako la deni lililobaki katika $storeName ni $amount. Tafadhali fanya malipo mapema. Asante kwa ushirikiano wako.';
@@ -111,6 +112,25 @@ class DebitStatementService {
         bytes: bytes,
         filename:
             'Statement_${customer.name.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}_${DateFormat('yyyyMMdd').format(context.generatedAt)}.pdf');
+  }
+
+  /// Generates and opens system Print dialog for a Customer Debit Statement PDF.
+  static Future<void> printStatementPdf({
+    required CustomerData customer,
+    required PosLocalStore store,
+    required AppStrings strings,
+  }) async {
+    final context =
+        ReportPdfContext.fromStore(store, languageCode: strings.languageCode);
+    final bytes = await buildPdf(
+      customer: customer,
+      entries: store.debitEntriesFor(customer.id),
+      context: context,
+    );
+    await Printing.layoutPdf(
+      name: 'Statement_${customer.name}',
+      onLayout: (_) async => bytes,
+    );
   }
 
   static Future<Uint8List> buildPdf({

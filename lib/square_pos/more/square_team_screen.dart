@@ -1,0 +1,1018 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../service/pos_local_store.dart';
+import '../core/square_core.dart';
+
+/// Brand-new 100% Square POS Mobile Team & Roles screen.
+/// Replaces legacy StaffManagementPage, AddEditStaffPage, StaffMemberDetailsPage, RoleDetailsPage.
+class SquareTeamScreen extends StatefulWidget {
+  const SquareTeamScreen({super.key});
+
+  @override
+  State<SquareTeamScreen> createState() => _SquareTeamScreenState();
+}
+
+class _SquareTeamScreenState extends State<SquareTeamScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  int _tab = 0; // 0 = Members, 1 = Roles
+  String _query = '';
+  StaffStatus? _statusFilter;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _openForm(PosLocalStore store, [StaffMemberData? existing]) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SquareTeamMemberFormScreen(
+          existing: existing,
+          roles: store.staffRoles,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openMemberSheet(
+    PosLocalStore store,
+    StaffMemberData member,
+  ) async {
+    final sw = store.languageCode == 'sw';
+    final role = store.staffRoleById(member.roleId);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: SqColors.surface,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SqModalHeader(
+              title: member.name,
+              subtitle: role?.title ?? (sw ? 'Mfanyakazi' : 'Team member'),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (member.username.trim().isNotEmpty)
+                    _DetailLine(
+                      label: sw ? 'Jina la kuingia' : 'Username',
+                      value: '@${member.username.trim()}',
+                    ),
+                  if (member.phone.trim().isNotEmpty)
+                    _DetailLine(
+                      label: sw ? 'Simu' : 'Phone',
+                      value: member.phone.trim(),
+                    ),
+                  if (member.email.trim().isNotEmpty)
+                    _DetailLine(
+                      label: sw ? 'Barua pepe' : 'Email',
+                      value: member.email.trim(),
+                    ),
+                  if (member.jobTitle.trim().isNotEmpty)
+                    _DetailLine(
+                      label: sw ? 'Cheo' : 'Title',
+                      value: member.jobTitle.trim(),
+                    ),
+                  _DetailLine(
+                    label: sw ? 'Hali' : 'Status',
+                    value: member.status.localized(sw),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, thickness: 1, color: SqColors.divider),
+            SqRow(
+              leading: Icon(Icons.edit_outlined,
+                  size: 20, color: SqColors.ink),
+              title: sw ? 'Hariri taarifa' : 'Edit member',
+              showChevron: true,
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _openForm(store, member);
+              },
+            ),
+            if (member.id != store.currentUser?.id) ...[
+              SqRow(
+                leading: Icon(
+                  member.isActive
+                      ? Icons.pause_circle_outline_rounded
+                      : Icons.check_circle_outline_rounded,
+                  size: 20,
+                  color: SqColors.ink,
+                ),
+                title: member.isActive
+                    ? (sw ? 'Weka hafifu (Inactive)' : 'Set inactive')
+                    : (sw ? 'Washa tena (Active)' : 'Set active'),
+                onTap: () async {
+                  Navigator.of(ctx).pop();
+                  final next = member.isActive
+                      ? StaffStatus.inactive
+                      : StaffStatus.active;
+                  await store.setStaffStatus(member.id, next);
+                  if (mounted) {
+                    showSqToast(
+                      context,
+                      '${member.name} · ${next.localized(sw)}',
+                    );
+                  }
+                },
+              ),
+              SqRow(
+                leading: Icon(Icons.delete_outline_rounded,
+                    size: 20, color: SqColors.negativeFg),
+                title: sw ? 'Ondoa kwenye timu' : 'Remove member',
+                titleColor: SqColors.negativeFg,
+                showDivider: false,
+                onTap: () async {
+                  Navigator.of(ctx).pop();
+                  await _confirmDelete(store, member);
+                },
+              ),
+            ],
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete(
+    PosLocalStore store,
+    StaffMemberData member,
+  ) async {
+    final sw = store.languageCode == 'sw';
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: SqColors.surface,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SqDragHandle(),
+              const SizedBox(height: 14),
+              Text(
+                sw ? 'Ondoa mfanyakazi?' : 'Remove team member?',
+                style: SqText.modalTitle,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                sw
+                    ? 'Ondoa ${member.name} kwenye duka hili? Hatua hii haiwezi kutenduliwa.'
+                    : 'Remove ${member.name} from this store? This cannot be undone.',
+                style: SqText.rowSubtitle,
+              ),
+              const SizedBox(height: 20),
+              SqPrimaryPillButton(
+                label: sw ? 'Ondoa' : 'Remove',
+                backgroundColor: SqColors.negativeFg,
+                onPressed: () => Navigator.of(ctx).pop(true),
+              ),
+              const SizedBox(height: 10),
+              SqSecondaryPillButton(
+                label: sw ? 'Ghairi' : 'Cancel',
+                onPressed: () => Navigator.of(ctx).pop(false),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await store.deleteStaffMember(member.id);
+      if (mounted) {
+        showSqToast(
+          context,
+          sw ? '${member.name} ameondolewa' : '${member.name} removed',
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
+    final store = context.watch<PosLocalStore>();
+    final sw = store.languageCode == 'sw';
+    final q = _query.trim().toLowerCase();
+
+    final members = store.staffMembers.where((m) {
+      if (_statusFilter != null && m.status != _statusFilter) return false;
+      if (q.isEmpty) return true;
+      return m.name.toLowerCase().contains(q) ||
+          m.phone.toLowerCase().contains(q) ||
+          m.email.toLowerCase().contains(q) ||
+          m.username.toLowerCase().contains(q);
+    }).toList()
+      ..sort((a, b) {
+        final s = a.status.index.compareTo(b.status.index);
+        return s != 0 ? s : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+
+    final roles = store.staffRoles;
+
+    return Scaffold(
+      backgroundColor: SqColors.canvas,
+      body: Column(
+        children: [
+          SqTopBar(
+            title: sw ? 'Timu' : 'Team',
+            showBack: true,
+            showDivider: false,
+            actions: [
+              SizedBox(
+                height: 36,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: SqColors.primary,
+                    foregroundColor: SqColors.onPrimary,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    elevation: 0,
+                  ),
+                  onPressed: () {
+                    if (_tab == 0) {
+                      _openForm(store);
+                    } else {
+                      _openRoleEditor(context, store, null, sw);
+                    }
+                  },
+                  child: Text(
+                    _tab == 0
+                        ? (sw ? 'Ongeza' : 'Add member')
+                        : (sw ? 'Nafasi mpya' : 'Add role'),
+                    style: SqText.label.copyWith(color: SqColors.onPrimary),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SqModeTabs(
+            tabs: [
+              sw
+                  ? 'Wafanyakazi (${store.staffMembers.length})'
+                  : 'Members (${store.staffMembers.length})',
+              sw ? 'Nafasi (${roles.length})' : 'Roles (${roles.length})',
+            ],
+            selectedIndex: _tab,
+            onSelected: (i) => setState(() => _tab = i),
+          ),
+          if (_tab == 0) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SqSearchField(
+                    controller: _searchCtrl,
+                    hintText: sw ? 'Tafuta mfanyakazi' : 'Search team members',
+                    onChanged: (v) => setState(() => _query = v),
+                    onClear: () => setState(() => _query = ''),
+                  ),
+                  const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        SqFilterChip(
+                          label: sw ? 'Wote' : 'All',
+                          selected: _statusFilter == null,
+                          onTap: () => setState(() => _statusFilter = null),
+                        ),
+                        const SizedBox(width: 8),
+                        for (final st in StaffStatus.values) ...[
+                          SqFilterChip(
+                            label: st.localized(sw),
+                            selected: _statusFilter == st,
+                            onTap: () => setState(() => _statusFilter = st),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, thickness: 1, color: SqColors.divider),
+            Expanded(
+              child: members.isEmpty
+                  ? Center(
+                      child: Text(
+                        sw ? 'Hakuna wafanyakazi' : 'No team members found',
+                        style: SqText.rowSubtitle,
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.only(bottom: 28),
+                      itemCount: members.length,
+                      itemBuilder: (context, index) {
+                        final m = members[index];
+                        final role = store.staffRoleById(m.roleId);
+                        final sub = [
+                          if (role != null) role.title,
+                          if (m.username.trim().isNotEmpty)
+                            '@${m.username.trim()}',
+                          if (m.phone.trim().isNotEmpty) m.phone.trim(),
+                        ].join(' · ');
+                        return SqRow(
+                          minHeight: 64,
+                          leading: SqAvatar(name: m.name, size: 40),
+                          title: m.name,
+                          subtitle: sub,
+                          trailing: m.isActive
+                              ? null
+                              : SqStatusPill(
+                                  label: m.status.localized(sw),
+                                  tone: SqTone.neutral,
+                                ),
+                          showChevron: true,
+                          onTap: () => _openMemberSheet(store, m),
+                        );
+                      },
+                    ),
+            ),
+          ] else ...[
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.only(bottom: 28),
+                itemCount: roles.length,
+                itemBuilder: (context, index) {
+                  final role = roles[index];
+                  final count = store.staffMembers
+                      .where((m) => m.roleId == role.id)
+                      .length;
+                  return SqRow(
+                    minHeight: 64,
+                    title: role.title,
+                    subtitle: role.permissions.isEmpty
+                        ? role.subtitle
+                        : role.permissions.take(4).join(' · '),
+                    trailing: Text(
+                      '$count',
+                      style: SqText.rowSubtitle,
+                    ),
+                    showChevron: true,
+                    onTap: () => _openRoleEditor(context, store, role, sw),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openRoleEditor(
+    BuildContext context,
+    PosLocalStore store,
+    StaffRoleData? existing,
+    bool sw,
+  ) async {
+    final isLockedOwner = existing?.isOwnerAdmin ?? false;
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final subCtrl = TextEditingController(text: existing?.subtitle ?? '');
+    final selected = Set<String>.from(
+      existing?.permissions ?? const <String>['View Sales'],
+    );
+    final assignedCount =
+        existing == null ? 0 : store.staffMembersForRole(existing.id).length;
+
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: SqColors.surface,
+      builder: (sheetCtx) => SqSheetScope(
+        disposables: [titleCtrl, subCtrl],
+        builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheet) => Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.88,
+            ),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SqModalHeader(
+                    title: existing == null
+                        ? (sw ? 'Nafasi mpya' : 'Create role')
+                        : existing.title,
+                    subtitle: isLockedOwner
+                        ? (sw
+                            ? 'Mmiliki ana ruhusa zote'
+                            : 'Owner has full permissions')
+                        : existing?.subtitle,
+                    actionLabel: isLockedOwner
+                        ? null
+                        : (sw ? 'Hifadhi' : 'Save'),
+                    onAction: isLockedOwner
+                        ? null
+                        : () {
+                            if (titleCtrl.text.trim().isEmpty) {
+                              showSqToast(
+                                sheetCtx,
+                                sw
+                                    ? 'Weka jina la nafasi'
+                                    : 'Role name is required',
+                                isError: true,
+                              );
+                              return;
+                            }
+                            Navigator.of(sheetCtx).pop('save');
+                          },
+                  ),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.only(bottom: 20),
+                      children: [
+                        if (!isLockedOwner)
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              children: [
+                                TextField(
+                                  controller: titleCtrl,
+                                  textCapitalization: TextCapitalization.words,
+                                  decoration: InputDecoration(
+                                    labelText:
+                                        sw ? 'Jina la nafasi *' : 'Role name *',
+                                    hintText:
+                                        sw ? 'mf. Msimamizi' : 'e.g. Shift Lead',
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: subCtrl,
+                                  decoration: InputDecoration(
+                                    labelText: sw ? 'Maelezo' : 'Description',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        SqSectionHeader(
+                          title: sw
+                              ? 'RUHUSA (${selected.length}/${store.staffPermissionCatalog.length})'
+                              : 'PERMISSIONS (${selected.length}/${store.staffPermissionCatalog.length})',
+                          subtleBackground: true,
+                        ),
+                        for (final perm in store.staffPermissionCatalog)
+                          SqSwitchRow(
+                            title: perm,
+                            value: isLockedOwner || selected.contains(perm),
+                            onChanged: isLockedOwner
+                                ? (_) {}
+                                : (v) => setSheet(() {
+                                      if (v) {
+                                        selected.add(perm);
+                                      } else {
+                                        selected.remove(perm);
+                                      }
+                                    }),
+                          ),
+                        if (existing != null && !isLockedOwner) ...[
+                          const SizedBox(height: 16),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: SqSecondaryPillButton(
+                              label: assignedCount > 0
+                                  ? (sw
+                                      ? 'Haiwezi kufutwa (ina wafanyakazi $assignedCount)'
+                                      : 'In use by $assignedCount member${assignedCount == 1 ? '' : 's'}')
+                                  : (sw ? 'Futa nafasi' : 'Delete role'),
+                              destructive: assignedCount == 0,
+                              onPressed: assignedCount > 0
+                                  ? null
+                                  : () => Navigator.of(sheetCtx).pop('delete'),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      ),
+    );
+
+    final nextTitle = titleCtrl.text.trim();
+    final nextSub = subCtrl.text.trim();
+
+    if (action == null || !context.mounted) return;
+    if (action == 'delete' && existing != null) {
+      await store.deleteStaffRole(existing.id);
+      if (context.mounted) {
+        showSqToast(
+          context,
+          sw ? 'Nafasi imefutwa' : 'Role deleted',
+        );
+      }
+      return;
+    }
+    if (action == 'save') {
+      final perms = store.staffPermissionCatalog
+          .where((p) => selected.contains(p))
+          .toList();
+      if (existing == null) {
+        final slug = nextTitle
+            .toLowerCase()
+            .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+            .replaceAll(RegExp(r'^-|-$'), '');
+        await store.saveStaffRole(
+          StaffRoleData(
+            id: 'role-${slug.isEmpty ? DateTime.now().millisecondsSinceEpoch : slug}-${DateTime.now().millisecondsSinceEpoch % 1000}',
+            title: nextTitle,
+            subtitle: nextSub,
+            permissions: perms,
+            sortOrder: store.staffRoles.length,
+          ),
+        );
+      } else {
+        await store.saveStaffRole(
+          existing.copyWith(
+            title: nextTitle,
+            subtitle: nextSub,
+            permissions: perms,
+          ),
+        );
+        await store.updateStaffRolePermissions(existing.id, perms);
+      }
+      if (context.mounted) {
+        showSqToast(
+          context,
+          sw ? 'Nafasi imehifadhiwa' : 'Role saved',
+        );
+      }
+    }
+  }
+}
+
+/// Brand-new Square Add / Edit Team Member screen.
+class SquareTeamMemberFormScreen extends StatefulWidget {
+  const SquareTeamMemberFormScreen({
+    super.key,
+    this.existing,
+    required this.roles,
+  });
+
+  final StaffMemberData? existing;
+  final List<StaffRoleData> roles;
+
+  @override
+  State<SquareTeamMemberFormScreen> createState() =>
+      _SquareTeamMemberFormScreenState();
+}
+
+class _SquareTeamMemberFormScreenState
+    extends State<SquareTeamMemberFormScreen> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _emailCtrl;
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _empNoCtrl;
+  late final TextEditingController _deptCtrl;
+  late final TextEditingController _usernameCtrl;
+  final TextEditingController _pinCtrl = TextEditingController();
+  final TextEditingController _passwordCtrl = TextEditingController();
+  final TextEditingController _confirmCtrl = TextEditingController();
+  late String? _roleId;
+  late StaffStatus _status;
+  bool _clearPin = false;
+  bool _obscure = true;
+  bool _saving = false;
+
+  bool get _isEdit => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final m = widget.existing;
+    _nameCtrl = TextEditingController(text: m?.name ?? '');
+    _phoneCtrl = TextEditingController(text: m?.phone ?? '');
+    _emailCtrl = TextEditingController(text: m?.email ?? '');
+    _titleCtrl = TextEditingController(text: m?.jobTitle ?? '');
+    _empNoCtrl = TextEditingController(text: m?.employeeNumber ?? '');
+    _deptCtrl = TextEditingController(text: m?.department ?? '');
+    _usernameCtrl = TextEditingController(text: m?.username ?? '');
+    _status = m?.status ?? StaffStatus.active;
+    _roleId = m?.roleId ??
+        (widget.roles.isNotEmpty ? widget.roles.first.id : null);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _emailCtrl.dispose();
+    _titleCtrl.dispose();
+    _empNoCtrl.dispose();
+    _deptCtrl.dispose();
+    _usernameCtrl.dispose();
+    _pinCtrl.dispose();
+    _passwordCtrl.dispose();
+    _confirmCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final store = context.read<PosLocalStore>();
+    final sw = store.languageCode == 'sw';
+
+    final name = _nameCtrl.text.trim();
+    final username = _usernameCtrl.text.trim();
+    final password = _passwordCtrl.text;
+
+    if (name.isEmpty) {
+      showSqToast(context, sw ? 'Weka jina kamili' : 'Full name is required',
+          isError: true);
+      return;
+    }
+    if (_roleId == null) {
+      showSqToast(context, sw ? 'Chagua nafasi' : 'Select a role',
+          isError: true);
+      return;
+    }
+    if (username.length < 5) {
+      showSqToast(
+        context,
+        sw
+            ? 'Jina la kuingia liwe na herufi 5 au zaidi'
+            : 'Username must be at least 5 characters',
+        isError: true,
+      );
+      return;
+    }
+    if (store.staffUsernameExists(username, excludingId: widget.existing?.id)) {
+      showSqToast(
+        context,
+        sw ? 'Jina la kuingia tayari linatumika' : 'Username is already in use',
+        isError: true,
+      );
+      return;
+    }
+    if (!_isEdit && password.length < 6) {
+      showSqToast(
+        context,
+        sw
+            ? 'Nenosiri liwe na herufi 6 au zaidi'
+            : 'Password must be at least 6 characters',
+        isError: true,
+      );
+      return;
+    }
+    if (password.isNotEmpty && password != _confirmCtrl.text) {
+      showSqToast(
+        context,
+        sw ? 'Manenosiri hayafanani' : 'Passwords do not match',
+        isError: true,
+      );
+      return;
+    }
+
+    final pin = _pinCtrl.text.trim();
+    if (pin.isNotEmpty && !RegExp(r'^\d{4,6}$').hasMatch(pin)) {
+      showSqToast(
+        context,
+        sw ? 'PIN lazima iwe tarakimu 4 hadi 6' : 'Register PIN must be 4–6 digits',
+        isError: true,
+      );
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() => _saving = true);
+    try {
+      StaffMemberData savedMember;
+      if (widget.existing == null) {
+        savedMember = await store.addStaffMember(
+          name: name,
+          email: _emailCtrl.text.trim(),
+          phone: _phoneCtrl.text.trim(),
+          roleId: _roleId!,
+          username: username,
+          password: password,
+          employeeNumber: _empNoCtrl.text.trim(),
+          jobTitle: _titleCtrl.text.trim(),
+          department: _deptCtrl.text.trim(),
+          status: _status,
+        );
+      } else {
+        savedMember = await store.updateStaffMember(
+          widget.existing!.copyWith(
+            name: name,
+            email: _emailCtrl.text.trim(),
+            phone: _phoneCtrl.text.trim(),
+            roleId: _roleId!,
+            username: username,
+            employeeNumber: _empNoCtrl.text.trim(),
+            jobTitle: _titleCtrl.text.trim(),
+            department: _deptCtrl.text.trim(),
+            status: _status,
+          ),
+          newPassword: password.isEmpty ? null : password,
+        );
+      }
+      if (_clearPin) {
+        await store.setStaffPin(savedMember.id, null);
+      } else if (pin.isNotEmpty) {
+        await store.setStaffPin(savedMember.id, pin);
+      }
+      if (!mounted) return;
+      showSqToast(
+        context,
+        _isEdit
+            ? (sw ? 'Mfanyakazi amesasishwa' : 'Team member updated')
+            : (sw ? 'Mfanyakazi ameongezwa' : 'Team member added'),
+      );
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) showSqToast(context, e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
+    final store = context.watch<PosLocalStore>();
+    final sw = store.languageCode == 'sw';
+    final roles = store.staffRoles.isNotEmpty ? store.staffRoles : widget.roles;
+
+    return Scaffold(
+      backgroundColor: SqColors.canvas,
+      body: Column(
+        children: [
+          SqModalHeader(
+            title: _isEdit
+                ? (sw ? 'Hariri mfanyakazi' : 'Edit team member')
+                : (sw ? 'Ongeza mfanyakazi' : 'Add team member'),
+            actionLabel: _saving
+                ? (sw ? 'Inahifadhi…' : 'Saving…')
+                : (sw ? 'Hifadhi' : 'Save'),
+            onAction: _saving ? null : _save,
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 32),
+              children: [
+                Container(
+                  color: SqColors.canvas,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(sw ? 'TAARIFA ZA MSINGI' : 'PROFILE',
+                          style: SqText.sectionLabel),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _nameCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: InputDecoration(
+                          labelText: sw ? 'Jina kamili *' : 'Full name *',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _phoneCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: InputDecoration(
+                          labelText: sw ? 'Namba ya simu' : 'Phone number',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: InputDecoration(
+                          labelText: sw ? 'Barua pepe' : 'Email',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _titleCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: InputDecoration(
+                          labelText:
+                              sw ? 'Cheo (mf. Mhudumu)' : 'Job title (optional)',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _empNoCtrl,
+                              decoration: InputDecoration(
+                                labelText: sw ? 'Namba ya kazi' : 'Employee #',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _deptCtrl,
+                              textCapitalization: TextCapitalization.words,
+                              decoration: InputDecoration(
+                                labelText: sw ? 'Idara' : 'Department',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  color: SqColors.canvas,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(sw ? 'NAFASI NA RUHUSA' : 'ROLE & ACCESS',
+                          style: SqText.sectionLabel),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: roles
+                            .map(
+                              (r) => SqFilterChip(
+                                label: r.title,
+                                selected: _roleId == r.id,
+                                onTap: () => setState(() => _roleId = r.id),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(sw ? 'HALI' : 'STATUS', style: SqText.sectionLabel),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: StaffStatus.values
+                            .map(
+                              (st) => SqFilterChip(
+                                label: st.localized(sw),
+                                selected: _status == st,
+                                onTap: () => setState(() => _status = st),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  color: SqColors.canvas,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(sw ? 'TAARIFA ZA KUINGIA' : 'SIGN-IN CREDENTIALS',
+                          style: SqText.sectionLabel),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _usernameCtrl,
+                        decoration: InputDecoration(
+                          labelText: sw ? 'Jina la kuingia *' : 'Username *',
+                          hintText: sw ? 'Herufi 5+' : 'At least 5 characters',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _passwordCtrl,
+                        obscureText: _obscure,
+                        decoration: InputDecoration(
+                          labelText: _isEdit
+                              ? (sw
+                                  ? 'Nenosiri jipya (acha wazi kubaki)'
+                                  : 'New password (leave blank to keep)')
+                              : (sw ? 'Nenosiri *' : 'Password *'),
+                          suffixIcon: IconButton(
+                            onPressed: () =>
+                                setState(() => _obscure = !_obscure),
+                            icon: Icon(
+                              _obscure
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 20,
+                              color: SqColors.inkSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _confirmCtrl,
+                        obscureText: _obscure,
+                        decoration: InputDecoration(
+                          labelText:
+                              sw ? 'Thibitisha nenosiri' : 'Confirm password',
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        sw ? 'PIN YA REJISTA (BADILI HARAKA)' : 'REGISTER PASSCODE (QUICK SWITCH)',
+                        style: SqText.sectionLabel,
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _pinCtrl,
+                        keyboardType: TextInputType.number,
+                        obscureText: true,
+                        maxLength: 6,
+                        onChanged: (_) => setState(() => _clearPin = false),
+                        decoration: InputDecoration(
+                          counterText: '',
+                          labelText: widget.existing != null &&
+                                  store.hasStaffPin(widget.existing!.id) &&
+                                  !_clearPin
+                              ? (sw
+                                  ? 'PIN mpya (tayari imewekwa)'
+                                  : 'New 4–6 digit PIN (currently set)')
+                              : (sw
+                                  ? 'PIN ya tarakimu 4–6 (hiari)'
+                                  : '4–6 digit register PIN (optional)'),
+                          suffixIcon: widget.existing != null &&
+                                  store.hasStaffPin(widget.existing!.id) &&
+                                  !_clearPin
+                              ? TextButton(
+                                  onPressed: () => setState(() {
+                                    _pinCtrl.clear();
+                                    _clearPin = true;
+                                  }),
+                                  child: Text(
+                                    sw ? 'Ondoa' : 'Clear',
+                                    style: TextStyle(
+                                      color: SqColors.negativeFg,
+                                    ),
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailLine extends StatelessWidget {
+  const _DetailLine({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 104,
+            child: Text(label, style: SqText.rowSubtitle),
+          ),
+          Expanded(
+            child: Text(value, style: SqText.rowTitle),
+          ),
+        ],
+      ),
+    );
+  }
+}

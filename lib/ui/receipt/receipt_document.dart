@@ -39,13 +39,17 @@ class ReceiptDocument {
       roundQuantity(order.lines.fold<double>(0, (total, line) => total + line.quantity));
   bool get isCash => order.paymentMethod.trim().toLowerCase() == 'cash';
   bool get isCredit => order.paymentMethod.toLowerCase().contains('credit');
-  bool get isVoided =>
-      RegExp(r'void|cancel', caseSensitive: false).hasMatch(order.status);
+  bool get isVoided => order.isReversed;
   String get statusLabel => isVoided
-      ? label('Voided sale')
+      ? label('Refunded / Voided')
       : isCredit
           ? label('Credit sale recorded')
           : label('Sale completed');
+  double get exclusiveTax {
+    final net = (subtotal - (order.discountAmount ?? 0)).clamp(0.0, double.infinity);
+    final diff = order.total - net;
+    return diff > 0.005 ? diff : 0.0;
+  }
   String get footer => settings.footer.trim().isEmpty
       ? label('Thank you for your business.')
       : settings.footer.trim();
@@ -75,6 +79,8 @@ class ReceiptDocument {
                   ? order.discountLabel!
                   : label('Discount'),
               '- ${money(order.discountAmount!)}'),
+        if (exclusiveTax > 0.005)
+          MapEntry(label('Tax'), money(exclusiveTax)),
         MapEntry(label('Total'), money(order.total)),
         if (!isVoided && isCash) ...[
           MapEntry(label('Cash received'), money(order.cashTendered)),

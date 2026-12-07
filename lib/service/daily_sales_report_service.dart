@@ -31,7 +31,7 @@ class DailySalesReportService {
     double lastWeekSales = 0.0;
 
     for (final order in store.orders) {
-      if (order.status.toLowerCase() == 'voided') continue;
+      if (order.isReversed) continue;
 
       final orderDate = DateTime.tryParse(order.dateTime);
       if (orderDate == null) continue;
@@ -117,7 +117,10 @@ class DailySalesReportService {
 
   /// Resolves the best available recipient phone number for the daily SMS.
   static String resolveRecipientPhone(PosLocalStore store) {
-    var phone = store.profile.contactNumber.trim();
+    var phone = store.storePreferences.ownerSmsPhone.trim();
+    if (phone.isEmpty) {
+      phone = store.profile.contactNumber.trim();
+    }
     if (phone.isEmpty && store.currentUser != null) {
       phone = store.currentUser!.phone.trim();
     }

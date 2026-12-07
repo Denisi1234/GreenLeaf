@@ -5,12 +5,12 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:aza_pos/service/pos_local_store.dart';
 import 'package:aza_pos/service/pos_order_models.dart';
 import 'package:aza_pos/service/supplier_model.dart';
-import 'package:aza_pos/ui/home/sales_page.dart';
-import 'package:aza_pos/ui/home/widgets/measurement_sale_sheet.dart';
+import 'package:aza_pos/square_pos/checkout/square_checkout_screen.dart';
+import 'package:aza_pos/square_pos/checkout/square_measurement_sheet.dart';
+import 'package:aza_pos/square_pos/core/square_core.dart';
 import 'package:aza_pos/ui/models/product_item.dart';
 import 'package:aza_pos/ui/products/inventory_product_item.dart';
 import 'package:aza_pos/ui/receipt/receipt_document.dart';
-import 'package:aza_pos/ui/widgets/app_theme.dart';
 import 'package:aza_pos/utils/quantity_formatter.dart';
 
 import 'support/memory_pos_database.dart';
@@ -281,9 +281,9 @@ void main() {
   });
 
   testWidgets(
-      'SalesPage keeps single-tap for Pcs and opens MeasurementSaleSheet for measured items',
+      'SquareCheckoutScreen keeps single-tap for Pcs and opens SquareMeasurementSheet for measured items',
       (tester) async {
-    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final testDb = MemoryPosLocalDatabase();
@@ -328,35 +328,35 @@ void main() {
       ChangeNotifierProvider<PosLocalStore>.value(
         value: testStore,
         child: MaterialApp(
-          theme: buildOsposTheme(ThemeData.light().textTheme),
-          home: const SalesPage(useSharedShell: true),
+          theme: buildSquareTheme(),
+          home: const SquareCheckoutScreen(),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
+    // Switch from Keypad to Library tab
+    await tester.tap(find.text('Library'));
+    await tester.pumpAndSettle();
+
     // Tapping a standard Pcs item adds 1 directly with no sheet popup.
     await tester.tap(find.text('Laptop'));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
-    expect(find.byType(MeasurementSaleSheet), findsNothing);
+    expect(find.byType(SquareMeasurementSheet), findsNothing);
     final laptop = testStore.products.firstWhere((item) => item.code == 'LAP01');
     expect(testStore.cartQuantityForProduct(laptop), 1);
 
-    // Tapping a fractional item opens MeasurementSaleSheet and lets us pick Robo (0.25 kg).
+    // Tapping a fractional item opens SquareMeasurementSheet and lets us pick 0.25 kg.
     await tester.tap(find.text('Sukari'));
     await tester.pumpAndSettle();
-    expect(find.byType(MeasurementSaleSheet), findsOneWidget);
+    expect(find.byType(SquareMeasurementSheet), findsOneWidget);
 
-    await tester.tap(find.text('Robo (¼ kg)'));
+    await tester.tap(find.widgetWithText(SqFilterChip, '0.25 kg'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('measurement-add-button')));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
+    await tester.tap(find.text('Add to sale'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(MeasurementSaleSheet), findsNothing);
+    expect(find.byType(SquareMeasurementSheet), findsNothing);
     final sukari = testStore.products.firstWhere((item) => item.code == 'SUK01');
     expect(testStore.cartQuantityForProduct(sukari), closeTo(0.25, 0.0001));
     expect(tester.takeException(), isNull);

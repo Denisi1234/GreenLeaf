@@ -912,6 +912,14 @@ class PosHybridDatabase extends PosLocalDatabase {
     await _enqueue(kind: 'checkout', payload: _orderToMap(order));
   }
 
+  Future<void> markOrderVoided(
+    String orderId, {
+    String status = 'Refunded',
+  }) async {
+    await super.updateOrderStatus(orderId, status);
+    await _enqueue(kind: 'void', recordId: orderId);
+  }
+
   @override
   Future<void> deleteOrder(String orderId) async {
     await super.deleteOrder(orderId);

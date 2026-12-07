@@ -42,7 +42,13 @@ dependency_overrides:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: AzaRoboto
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+        - asset: assets/fonts/Roboto-Bold.ttf
+          weight: 700
   assets:
     - assets/fonts/
-    - assets/images/
-    - assets/images/menubar/
+    - assets/images/app_logo.png
+    - assets/images/onboarding/
