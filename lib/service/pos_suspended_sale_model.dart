@@ -43,6 +43,17 @@ class SuspendedSale {
                   if (item.customPrice != null) 'customPrice': item.customPrice,
                   if (item.packName != null) 'packName': item.packName,
                   if (item.packSize != null) 'packSize': item.packSize,
+                  'sellingMode': item.effectiveSellingMode.wireValue,
+                  if (item.packPrice != null) 'packPrice': item.packPrice,
+                  if (item.costRatio != null) 'costRatio': item.costRatio,
+                  'trackStock': item.trackStock,
+                  if (item.amountPresets.isNotEmpty)
+                    'amountPresets': item.amountPresets,
+                  if (item.portions.isNotEmpty)
+                    'portions': [for (final p in item.portions) p.toJson()],
+                  if (item.expiryDate != null)
+                    'expiryDate': formatExpiryDateIso(item.expiryDate!),
+                  'expiryAlertDays': item.expiryAlertDays,
                 })
             .toList(),
       };
@@ -60,6 +71,8 @@ class SuspendedSale {
             (t) => t.name == typeName,
             orElse: () => ProductArtType.aquafina,
           );
+          final unit = (m['unit'] as String?) ?? 'Pcs';
+          final allowFractional = m['allowFractional'] == true;
           return ProductItem(
             m['name'] as String? ?? '',
             m['size'] as String? ?? '',
@@ -68,12 +81,32 @@ class SuspendedSale {
             code: m['code'] as String?,
             category: m['category'] as String?,
             imagePath: m['imagePath'] as String?,
-            unit: (m['unit'] as String?) ?? 'Pcs',
-            allowFractional: m['allowFractional'] == true,
+            unit: unit,
+            allowFractional: allowFractional,
             quantity: (m['quantity'] as num?)?.toDouble() ?? 1.0,
             customPrice: (m['customPrice'] as num?)?.toDouble(),
             packName: m['packName'] as String?,
             packSize: (m['packSize'] as num?)?.toDouble(),
+            sellingMode: parseProductSellingMode(
+              m['sellingMode'],
+              allowFractional: allowFractional,
+              unit: unit,
+            ),
+            packPrice: (m['packPrice'] as num?)?.toDouble(),
+            costRatio: (m['costRatio'] as num?)?.toDouble(),
+            trackStock: m['trackStock'] != false,
+            amountPresets: (m['amountPresets'] as List?)
+                    ?.whereType<num>()
+                    .map((n) => n.toDouble())
+                    .toList() ??
+                const <double>[],
+            portions: (m['portions'] as List?)
+                    ?.map(ProductPortion.fromJson)
+                    .whereType<ProductPortion>()
+                    .toList() ??
+                const <ProductPortion>[],
+            expiryDate: parseExpiryDate(m['expiryDate']),
+            expiryAlertDays: (m['expiryAlertDays'] as num?)?.toInt() ?? 30,
           );
         }).toList(),
       );

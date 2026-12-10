@@ -29,6 +29,8 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
   late final TextEditingController _phoneCtrl;
   late final TextEditingController _emailCtrl;
   late final TextEditingController _addressCtrl;
+  late final TextEditingController _debitAmountCtrl;
+  late final TextEditingController _debitNoteCtrl;
   late Set<String> _tags;
   bool _saving = false;
 
@@ -42,6 +44,8 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
     _phoneCtrl = TextEditingController(text: c?.phone ?? '');
     _emailCtrl = TextEditingController(text: c?.email ?? '');
     _addressCtrl = TextEditingController(text: c?.address ?? '');
+    _debitAmountCtrl = TextEditingController();
+    _debitNoteCtrl = TextEditingController();
     _tags = <String>{...?c?.tags};
   }
 
@@ -51,6 +55,8 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
     _phoneCtrl.dispose();
     _emailCtrl.dispose();
     _addressCtrl.dispose();
+    _debitAmountCtrl.dispose();
+    _debitNoteCtrl.dispose();
     super.dispose();
   }
 
@@ -90,6 +96,21 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
       return;
     }
 
+    double openingDebit = 0;
+    final rawDebit = _debitAmountCtrl.text.trim().replaceAll(',', '');
+    if (!_isEdit && rawDebit.isNotEmpty) {
+      final parsed = double.tryParse(rawDebit);
+      if (parsed == null || parsed < 0) {
+        showSqToast(
+          context,
+          sw ? 'Weka kiasi sahihi cha deni' : 'Enter a valid debit amount',
+          isError: true,
+        );
+        return;
+      }
+      openingDebit = parsed;
+    }
+
     FocusScope.of(context).unfocus();
     setState(() => _saving = true);
 
@@ -109,8 +130,21 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
     );
 
     try {
+      var savedCustomer = customer;
       if (existing == null) {
         await store.addCustomer(customer);
+        if (openingDebit > 0) {
+          final rawNote = _debitNoteCtrl.text.trim();
+          savedCustomer = await store.recordDebtCharge(
+                customerId: customer.id,
+                amount: openingDebit,
+                note: rawNote.isEmpty
+                    ? (sw ? 'Deni la awali' : 'Opening debit')
+                    : rawNote,
+                recordedBy: store.currentUser?.name ?? store.profile.ownerName,
+              ) ??
+              customer;
+        }
       } else {
         await store.updateCustomer(customer);
       }
@@ -121,7 +155,7 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
             ? (sw ? 'Mteja amesasishwa' : 'Customer updated')
             : (sw ? 'Mteja amehifadhiwa' : 'Customer added'),
       );
-      Navigator.of(context).pop<CustomerData>(customer);
+      Navigator.of(context).pop<CustomerData>(savedCustomer);
     } catch (e) {
       if (mounted) showSqToast(context, e.toString(), isError: true);
     } finally {
@@ -132,8 +166,9 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
   @override
   Widget build(BuildContext context) {
     SqThemeScope.watch(context);
-    final sw =
-        context.select<PosLocalStore, bool>((s) => s.languageCode == 'sw');
+    final store = context.watch<PosLocalStore>();
+    final sw = store.languageCode == 'sw';
+    final currency = store.profile.currency;
 
     return Scaffold(
       backgroundColor: SqColors.canvas,
@@ -237,6 +272,55 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
                     ],
                   ),
                 ),
+                if (!_isEdit) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    color: SqColors.canvas,
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          sw ? 'REKODI YA DENI (HIARI)' : 'DEBIT TRACKING (OPTIONAL)',
+                          style: SqText.sectionLabel,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          sw
+                              ? 'Rekodi deni la mteja moja kwa moja bila kuunda mauzo.'
+                              : 'Track an opening or standalone debit without a sale.',
+                          style: SqText.rowSubtitle,
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _debitAmountCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: sw ? 'Kiasi cha deni' : 'Debit amount',
+                            prefixText:
+                                currency.isNotEmpty ? '$currency ' : null,
+                            hintText: '0',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _debitNoteCtrl,
+                          textCapitalization: TextCapitalization.sentences,
+                          decoration: InputDecoration(
+                            labelText: sw
+                                ? 'Maelezo ya deni (hiari)'
+                                : 'Debit note (optional)',
+                            hintText: sw
+                                ? 'mf. Deni la zamani / Bidhaa kwa mkopo'
+                                : 'e.g. Opening balance / Goods on credit',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

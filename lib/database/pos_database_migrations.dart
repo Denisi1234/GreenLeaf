@@ -297,9 +297,126 @@ Future<void> _upgradePosDatabase(
     await db.execute(_auditLogsSeqIndex);
     await db.execute(_auditLogsTsIndex);
   }
+  if (oldVersion < 34) {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS staff_roles_v34 (
+        id TEXT NOT NULL,
+        store_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        subtitle TEXT NOT NULL,
+        permissions_json TEXT NOT NULL,
+        sort_order INTEGER NOT NULL,
+        PRIMARY KEY (id, store_id)
+      )
+    ''');
+    await db.execute('''
+      INSERT OR IGNORE INTO staff_roles_v34 (
+        id, store_id, title, subtitle, permissions_json, sort_order
+      )
+      SELECT id, store_id, title, subtitle, permissions_json, sort_order
+      FROM staff_roles
+    ''');
+    await db.execute('DROP TABLE IF EXISTS staff_roles');
+    await db.execute('ALTER TABLE staff_roles_v34 RENAME TO staff_roles');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS staff_members_v34 (
+        id TEXT NOT NULL,
+        store_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        role_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        username TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL DEFAULT '',
+        password_salt TEXT NOT NULL DEFAULT '',
+        employee_number TEXT NOT NULL DEFAULT '',
+        job_title TEXT NOT NULL DEFAULT '',
+        department TEXT NOT NULL DEFAULT '',
+        hire_date TEXT NOT NULL DEFAULT '',
+        employment_type TEXT NOT NULL DEFAULT '',
+        hourly_rate REAL NOT NULL DEFAULT 0,
+        emergency_contact_name TEXT NOT NULL DEFAULT '',
+        emergency_contact_phone TEXT NOT NULL DEFAULT '',
+        emergency_contact_relation TEXT NOT NULL DEFAULT '',
+        address TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        avatar_path TEXT,
+        status TEXT NOT NULL DEFAULT 'active',
+        updated_at TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (id, store_id)
+      )
+    ''');
+    await db.execute('''
+      INSERT OR IGNORE INTO staff_members_v34 (
+        id, store_id, name, email, phone, role_id, created_at,
+        username, password_hash, password_salt, employee_number,
+        job_title, department, hire_date, employment_type, hourly_rate,
+        emergency_contact_name, emergency_contact_phone,
+        emergency_contact_relation, address, notes, avatar_path,
+        status, updated_at
+      )
+      SELECT
+        id, store_id, name, email, phone, role_id, created_at,
+        username, password_hash, password_salt, employee_number,
+        job_title, department, hire_date, employment_type, hourly_rate,
+        emergency_contact_name, emergency_contact_phone,
+        emergency_contact_relation, address, notes, avatar_path,
+        status, updated_at
+      FROM staff_members
+    ''');
+    await db.execute('DROP TABLE IF EXISTS staff_members');
+    await db.execute('ALTER TABLE staff_members_v34 RENAME TO staff_members');
+  }
+  if (oldVersion < 35) {
+    // Ensure inventory_products always uses composite PRIMARY KEY (code, store_id)
+    // even on devices upgraded from pre-multi-store (< v17) schemas.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS inventory_products_v35 (
+        code TEXT,
+        store_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        purchase_price REAL NOT NULL,
+        selling_price REAL NOT NULL,
+        stock_count REAL NOT NULL,
+        stock_state TEXT NOT NULL,
+        art_type TEXT NOT NULL,
+        image_path TEXT,
+        category_data_json TEXT NOT NULL DEFAULT '{}',
+        PRIMARY KEY (code, store_id)
+      )
+    ''');
+    await db.execute('''
+      INSERT OR IGNORE INTO inventory_products_v35 (
+        code, store_id, name, category, purchase_price, selling_price,
+        stock_count, stock_state, art_type, image_path, category_data_json
+      )
+      SELECT
+        code, store_id, name, category, purchase_price, selling_price,
+        stock_count, stock_state, art_type, image_path,
+        COALESCE(category_data_json, '{}')
+      FROM inventory_products
+    ''');
+    await db.execute('DROP TABLE IF EXISTS inventory_products');
+    await db.execute(
+      'ALTER TABLE inventory_products_v35 RENAME TO inventory_products',
+    );
+  }
+  if (oldVersion < 36) {
+    final outboxCols = await db.rawQuery('PRAGMA table_info(sync_outbox)');
+    if (outboxCols.isNotEmpty &&
+        !outboxCols.any((c) => c['name'] == 'store_scope')) {
+      await db.execute('ALTER TABLE sync_outbox ADD COLUMN store_scope TEXT');
+    }
+  }
 }
 
+final Expando<bool> _measurementColumnsChecked = Expando<bool>('measurementCols');
+
 Future<void> _ensureMeasurementColumns(Database db) async {
+  if (_measurementColumnsChecked[db] == true) return;
   Future<void> addColumnIfMissing(
     String table,
     String columnName,
@@ -338,12 +455,13 @@ Future<void> _ensureMeasurementColumns(Database db) async {
     'item_unit',
     "item_unit TEXT NOT NULL DEFAULT 'Pcs'",
   );
+  _measurementColumnsChecked[db] = true;
 }
 
 Future<void> _onOpenPosDatabase(Database db) async {
   try {
     await db.rawQuery('PRAGMA journal_mode = WAL');
-    await db.rawQuery('PRAGMA synchronous = FULL');
+    await db.rawQuery('PRAGMA synchronous = NORMAL');
     await db.rawQuery('PRAGMA foreign_keys = ON');
   } catch (_) {
     // In-memory or test FFI databases that don't support WAL continue safely.
@@ -375,6 +493,11 @@ Future<void> _onOpenPosDatabase(Database db) async {
   await db.execute(_auditLogsSchema);
   await db.execute(_auditLogsSeqIndex);
   await db.execute(_auditLogsTsIndex);
+  final outboxCols = await db.rawQuery('PRAGMA table_info(sync_outbox)');
+  if (outboxCols.isNotEmpty &&
+      !outboxCols.any((c) => c['name'] == 'store_scope')) {
+    await db.execute('ALTER TABLE sync_outbox ADD COLUMN store_scope TEXT');
+  }
   await _ensureMeasurementColumns(db);
 }
 

@@ -109,8 +109,28 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('GRAPHICAL REPORTS'), findsOneWidget);
+    expect(find.text('ESSENTIAL REPORTS'), findsOneWidget);
+    expect(find.text('BROWSE BY CATEGORY'), findsOneWidget);
+    expect(find.text('Graphical Reports'), findsOneWidget);
     expect(find.text('Charts'), findsOneWidget);
+    expect(find.text('Expand all'), findsOneWidget);
+    expect(find.text('Sales Chart'), findsNothing);
+
+    // Inline expand & collapse of report group section
+    await tester.tap(find.text('Graphical Reports'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sales Chart'), findsOneWidget);
+    await tester.tap(find.text('Graphical Reports'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sales Chart'), findsNothing);
+
+    // Expand all / Collapse all action
+    await tester.tap(find.text('Expand all'));
+    await tester.pumpAndSettle();
+    expect(find.text('Collapse all'), findsOneWidget);
+    await tester.tap(find.text('Collapse all'));
+    await tester.pumpAndSettle();
+    expect(find.text('Expand all'), findsOneWidget);
 
     await tester.drag(find.byType(ListView).first, const Offset(-350, 0));
     await tester.pumpAndSettle();

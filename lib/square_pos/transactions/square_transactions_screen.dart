@@ -299,12 +299,14 @@ class _SquareTransactionsScreenState extends State<SquareTransactionsScreen> {
                       if (widget.showBack) ...[
                         SqCircleButton(
                           icon: SqIcons.back,
+                          tooltip: sw ? 'Rudi' : 'Back',
                           onTap: () => Navigator.of(context).maybePop(),
                         ),
                         const SizedBox(width: SqSpace.md),
                       ],
                       Expanded(
                         child: PopupMenuButton<String>(
+                          tooltip: sw ? 'Chuja hali ya oda' : 'Filter status',
                           padding: EdgeInsets.zero,
                           position: PopupMenuPosition.under,
                           onSelected: (v) {

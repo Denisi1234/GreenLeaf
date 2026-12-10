@@ -473,6 +473,62 @@ rejected(502, fn () => callApi('POST', 'sms/send', ['phone' => '0711110001', 'te
 check((int) ($db->rows('SELECT COUNT(*) AS c FROM login_attempts')[0]['c'] ?? 0) > 0, 'Auth throttling records attempts.');
 
 // ---------------------------------------------------------------------------
+section('amount-only & bulk pack checkout');
+// ---------------------------------------------------------------------------
+createProduct($tokenA, productPayload('OIL-POOL', 32000.0, 32000.0, [
+    'purchase_price' => 25000.0,
+    'category_data_json' => json_encode([
+        'selling_mode' => 'amount',
+        'cost_ratio' => 25000 / 32000,
+        'track_stock' => true,
+        'unit' => 'TSh',
+    ]),
+]));
+createProduct($tokenA, productPayload('PIPI-OPEN', 0.0, 0.0, [
+    'purchase_price' => 3000.0,
+    'category_data_json' => json_encode([
+        'selling_mode' => 'amount',
+        'track_stock' => false,
+        'unit' => 'TSh',
+    ]),
+]));
+createProduct($tokenA, productPayload('KIB-PACK', 200.0, 20.0, [
+    'purchase_price' => 150.0,
+    'category_data_json' => json_encode([
+        'selling_mode' => 'unit',
+        'pack_name' => 'Pakiti',
+        'pack_size' => 10,
+        'pack_price' => 1800.0,
+        'unit' => 'Pcs',
+    ]),
+]));
+$dukaOrder = [
+    'id' => 'ORD-DUKA-1',
+    'date_time' => gmdate('c'),
+    'date_label' => gmdate('Y-m-d'),
+    'time_label' => '12:00',
+    'total' => 2400.0,
+    'payment_method' => 'Cash',
+    'cash_tendered' => 2400.0,
+    'discount_amount' => 0.0,
+    'register_name' => 'Till 1',
+    'lines' => [
+        ['item_code' => 'OIL-POOL', 'quantity' => 1.0, 'unit_price_value' => 200.0],
+        ['item_code' => 'OIL-POOL', 'quantity' => 1.0, 'unit_price_value' => 300.0],
+        ['item_code' => 'PIPI-OPEN', 'quantity' => 1.0, 'unit_price_value' => 100.0],
+        ['item_code' => 'KIB-PACK', 'quantity' => 10.0, 'unit_price_value' => 180.0],
+    ],
+];
+$dukaRes = callApi('POST', 'checkout', $dukaOrder, $tokenA)['data'];
+check(abs((float) ($dukaRes['total'] ?? 0) - 2400.0) < 0.01, 'Duka mixed order checkout totals 2400.');
+check(abs(stockOf('OIL-POOL', $tokenA) - 31500.0) < 0.01, 'Value-pool deducts 500 from 32000.');
+check(stockOf('PIPI-OPEN', $tokenA) === 0.0, 'Untracked amount-only item allows sale at 0 stock.');
+check(abs(stockOf('KIB-PACK', $tokenA) - 10.0) < 0.01, 'Bulk pack checkout deducts 10 units.');
+callApi('POST', 'orders/ORD-DUKA-1/void', [], $tokenA);
+check(abs(stockOf('OIL-POOL', $tokenA) - 32000.0) < 0.01, 'Voiding value-pool sale restores 500 back to pool.');
+check(abs(stockOf('KIB-PACK', $tokenA) - 20.0) < 0.01, 'Voiding bulk pack sale restores 10 units.');
+
+// ---------------------------------------------------------------------------
 section('session teardown');
 // ---------------------------------------------------------------------------
 callApi('POST', 'auth/logout', [], $cashier);

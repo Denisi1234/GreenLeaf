@@ -88,7 +88,7 @@ ThemeData buildSquareTheme([SqPalette? palette]) {
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      toolbarHeight: 54,
+      toolbarHeight: SqSize.toolbarHeight,
       systemOverlayStyle: overlayStyle,
       titleTextStyle: SqText.pageTitle.copyWith(fontSize: 18, color: p.ink),
       shape: Border(bottom: BorderSide(color: p.divider)),

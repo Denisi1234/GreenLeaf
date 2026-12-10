@@ -131,28 +131,58 @@ mixin PosOperationsDatabaseMixin {
     );
   }
 
+  /// Loads staff members across all local branches so cross-branch sign-in and
+  /// owner login never fail after switching stores.
+  Future<List<Map<String, Object?>>> loadAllStaffMembers() async {
+    final db = await database;
+    return db.query(
+      'staff_members',
+      orderBy: 'created_at DESC',
+    );
+  }
+
   Future<void> replaceStaffMembers(
       List<Map<String, Object?>> members, String storeId) async {
     final db = await database;
     final existing = await db.query(
       'staff_members',
-      columns: <String>['id', 'password_hash', 'password_salt'],
+      columns: <String>['id', 'username', 'phone', 'password_hash', 'password_salt'],
       where: 'store_id = ?',
       whereArgs: <Object?>[storeId],
     );
-    final cachedCredentials = <String, Map<String, Object?>>{
-      for (final row in existing)
-        if (row['id'] is String &&
-            (row['password_hash'] as String? ?? '')
-                .startsWith('pbkdf2_sha256\$'))
-          row['id'] as String: row,
-    };
+    final cachedCredentials = <String, Map<String, Object?>>{};
+    final cachedByUsername = <String, Map<String, Object?>>{};
+    final cachedByPhone = <String, Map<String, Object?>>{};
+    for (final row in existing) {
+      if ((row['password_hash'] as String? ?? '')
+          .startsWith('pbkdf2_sha256\$')) {
+        if (row['id'] is String) {
+          cachedCredentials[row['id'] as String] = row;
+        }
+        final u = ((row['username'] as String?) ?? '')
+            .trim()
+            .replaceFirst(RegExp(r'^@+'), '')
+            .toLowerCase();
+        if (u.isNotEmpty) cachedByUsername[u] = row;
+        final p = ((row['phone'] as String?) ?? '')
+            .replaceAll(RegExp(r'[^0-9]'), '');
+        if (p.isNotEmpty) cachedByPhone[p] = row;
+      }
+    }
     final batch = db.batch();
     batch.delete('staff_members',
         where: 'store_id = ?', whereArgs: <Object?>[storeId]);
     for (final member in members) {
       final row = Map<String, Object?>.from(member);
-      final cached = cachedCredentials['${member['id']}'];
+      final rowUsername = ((row['username'] as String?) ?? '')
+          .trim()
+          .replaceFirst(RegExp(r'^@+'), '')
+          .toLowerCase();
+      final rowPhone = ((row['phone'] as String?) ?? '')
+          .replaceAll(RegExp(r'[^0-9]'), '');
+      final cached = cachedCredentials['${member['id']}'] ??
+          (rowUsername.isNotEmpty ? cachedByUsername[rowUsername] : null) ??
+          (rowPhone.isNotEmpty ? cachedByPhone[rowPhone] : null);
       if (cached != null) {
         // The server only stores a non-verifiable placeholder hash, so keep
         // this device's cached hash to allow offline sign-in after a pull.
@@ -161,12 +191,21 @@ mixin PosOperationsDatabaseMixin {
       }
       batch.insert(
         'staff_members',
-        {...row, 'store_id': storeId},
+        {
+          'email': '',
+          ...row,
+          'store_id': storeId,
+        },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }
     await batch.commit(noResult: true);
   }
+
+  /// Persists staff credentials to local SQLite only without queuing a cloud
+  /// write (used when caching PBKDF2 hashes on sign-in).
+  Future<void> cacheStaffMemberLocal(Map<String, Object?> member) =>
+      saveStaffMember(member);
 
   Future<void> saveStaffMember(Map<String, Object?> member) async {
     final db = await database;
@@ -190,12 +229,16 @@ mixin PosOperationsDatabaseMixin {
   ) =>
       saveStaffMember(staff);
 
-  Future<void> deleteStaffMember(String id) async {
+  Future<void> deleteStaffMember(String id, [String? storeId]) async {
     final db = await database;
     await db.delete(
       'staff_members',
-      where: 'id = ?',
-      whereArgs: <Object?>[id],
+      where: storeId != null && storeId.isNotEmpty
+          ? 'id = ? AND store_id = ?'
+          : 'id = ?',
+      whereArgs: storeId != null && storeId.isNotEmpty
+          ? <Object?>[id, storeId]
+          : <Object?>[id],
     );
   }
 
@@ -402,14 +445,18 @@ mixin PosOperationsDatabaseMixin {
     final db = await database;
     final rows = await db.query('stores', orderBy: 'name ASC');
     if (rows.isEmpty) {
-      return <Map<String, Object?>>[
-        <String, Object?>{
-          'id': 'store-default',
-          'name': 'Default Store',
-          'address': '',
-          'contact': '',
-        },
-      ];
+      final defaultRow = <String, Object?>{
+        'id': 'store-default',
+        'name': 'Default Store',
+        'address': '',
+        'contact': '',
+      };
+      await db.insert(
+        'stores',
+        defaultRow,
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+      return <Map<String, Object?>>[defaultRow];
     }
     return rows;
   }
@@ -426,6 +473,27 @@ mixin PosOperationsDatabaseMixin {
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  Future<void> replaceStores(List<Map<String, Object?>> stores) async {
+    final db = await database;
+    final batch = db.batch();
+    for (final store in stores) {
+      final id = (store['id'] as String? ?? '').trim();
+      final name = (store['name'] as String? ?? '').trim();
+      if (id.isEmpty || name.isEmpty) continue;
+      batch.insert(
+        'stores',
+        <String, Object?>{
+          'id': id,
+          'name': name,
+          'address': store['address'] ?? '',
+          'contact': store['contact'] ?? '',
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
   }
 
   Future<void> deleteStore(String storeId) async {

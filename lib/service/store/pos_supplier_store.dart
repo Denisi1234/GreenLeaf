@@ -8,6 +8,7 @@ mixin PosSupplierStore on ChangeNotifier {
   List<Receiving> get _receivings;
   List<InventoryProductItem> get _allInventory;
   InventoryStockState _deriveStockState(double stockCount);
+  InventoryStockState _deriveStockStateForItem(InventoryProductItem item);
   String nextAutoProductCode({
     Iterable<String> extraUsedCodes = const <String>[],
   });
@@ -154,6 +155,49 @@ mixin PosSupplierStore on ChangeNotifier {
     if (name.isEmpty || line.quantity <= 0) return;
     for (final item in _allInventory) {
       if (item.name.trim().toLowerCase() != name) continue;
+
+      if (item.isAmountOnly) {
+        final batchCost = line.total;
+        final batchExpectedSales = line.sellingPrice > 0
+            ? line.sellingPrice * line.quantity
+            : 0.0;
+        final existingPool =
+            item.trackStock && item.stockCount > 0 ? item.stockCount : 0.0;
+        final existingRatio = item.effectiveCostRatio ?? 0.0;
+        final existingAssetCost = existingPool * existingRatio;
+        final nextPool = item.trackStock
+            ? roundQuantity(existingPool + batchExpectedSales)
+            : item.stockCount;
+        double? nextRatio = item.effectiveCostRatio;
+        if (batchExpectedSales > 0 && batchCost > 0) {
+          final totalPool = existingPool + batchExpectedSales;
+          nextRatio = totalPool > 0
+              ? (existingAssetCost + batchCost) / totalPool
+              : batchCost / batchExpectedSales;
+        } else if (batchExpectedSales > 0 &&
+            batchCost <= 0 &&
+            existingRatio > 0) {
+          nextRatio = existingRatio;
+        }
+        final nextPurchasePrice = batchCost > 0
+            ? (batchCost / (line.quantity > 0 ? line.quantity : 1))
+            : item.purchasePrice;
+        final updated = item.copyWith(
+          purchasePrice: nextPurchasePrice,
+          costRatio: nextRatio,
+          stockCount: nextPool,
+          stockState: _deriveStockStateForItem(
+            item.copyWith(stockCount: nextPool, purchasePrice: nextPurchasePrice),
+          ),
+          sellingPrice: line.sellingPrice > 0
+              ? line.sellingPrice
+              : item.sellingPrice,
+          expiryDate: line.expiryDate ?? item.effectiveExpiryDate,
+        );
+        await updateProduct(updated);
+        return;
+      }
+
       // Weighted average cost calculation (OSPOS inventory valuation)
       final existingCount = item.stockCount > 0 ? item.stockCount : 0;
       final existingCost = item.purchasePrice > 0 ? item.purchasePrice : 0.0;
@@ -173,6 +217,7 @@ mixin PosSupplierStore on ChangeNotifier {
         stockState: _deriveStockState(nextStock),
         sellingPrice:
             line.sellingPrice > 0 ? line.sellingPrice : item.sellingPrice,
+        expiryDate: line.expiryDate ?? item.effectiveExpiryDate,
       );
       await updateProduct(updated);
       return;
@@ -190,6 +235,7 @@ mixin PosSupplierStore on ChangeNotifier {
       stockCount: line.quantity,
       stockState: InventoryStockState.inStock,
       artType: ProductArtType.aquafina,
+      expiryDate: line.expiryDate,
     );
     await addProduct(newItem);
   }

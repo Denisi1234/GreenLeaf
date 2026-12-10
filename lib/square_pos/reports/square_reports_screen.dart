@@ -24,7 +24,7 @@ import 'square_sales_analytics.dart';
 /// - Sliding `1D | 1W | 1M | 3M | 1Y` underline tabs
 /// - `SALES OVERVIEW` 3x2 hairline KPI rows with tabular amounts & green/red deltas
 /// - `DAILY / HOURLY GROSS SALES` current vs previous interactive monochrome bar chart
-/// - Compact `REPORTS` directory (Sales Summary, Item Sales, Cash Drawers, All Reports)
+/// - Compact `REPORTS` section linking directly to All Reports hub
 class SquareReportsScreen extends StatefulWidget {
   const SquareReportsScreen({super.key});
 
@@ -466,8 +466,6 @@ class _SquareReportsScreenState extends State<SquareReportsScreen> {
       customers: store.customers,
     );
 
-    final openShift = store.openShift;
-
     final filterParts = <String>[
       _staffFilter ?? (store.activeStoreName.trim().isNotEmpty
           ? store.activeStoreName.trim()
@@ -511,7 +509,7 @@ class _SquareReportsScreenState extends State<SquareReportsScreen> {
             ],
           ],
         ),
-        if (_exporting) const LinearProgressIndicator(minHeight: 2),
+        if (_exporting) const SqSkeletonBar(),
 
         if (!canReports)
           Expanded(
@@ -630,63 +628,10 @@ class _SquareReportsScreenState extends State<SquareReportsScreen> {
                   ),
                 ),
 
-                // C. FACTUAL REPORTS DIRECTORY (real Square drill-downs, zero AI fluff)
+                // C. REPORTS DIRECTORY (opens full categorized All Reports hub)
                 SqSectionHeader(
                   title: sw ? 'RIPOTI' : 'REPORTS',
                   subtleBackground: true,
-                ),
-                SqRow(
-                  title: sw ? 'Muhtasari wa mauzo' : 'Sales Summary',
-                  subtitle: snapshot.paymentMix.isNotEmpty
-                      ? snapshot.paymentMix
-                          .take(2)
-                          .map((p) => '${p.label} ${(p.share * 100).toStringAsFixed(0)}%')
-                          .join(' · ')
-                      : (sw ? 'Mapato, punguzo, na kodi' : 'Gross, net, discounts & tax'),
-                  trailingText: formatMoney(snapshot.totalCollected, currency),
-                  showChevron: true,
-                  onTap: () => _openReport(
-                    context,
-                    ReportData.sales,
-                    'Sales Summary',
-                  ),
-                ),
-                SqRow(
-                  title: sw ? 'Mauzo ya bidhaa' : 'Item Sales',
-                  trailingText: snapshot.topItems.isNotEmpty
-                      ? snapshot.topItems.first.name
-                      : null,
-                  showChevron: true,
-                  onTap: () => _openReport(
-                    context,
-                    ReportData.items,
-                    'Items Report',
-                  ),
-                ),
-                SqRow(
-                  title: sw ? 'Droo za fedha' : 'Cash Drawers',
-                  subtitle: openShift != null
-                      ? '${openShift.register} · ${sw ? 'Zamu wazi' : 'Shift open'}'
-                      : (sw ? 'Hakuna zamu iliyo wazi' : 'No open shift'),
-                  showChevron: true,
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SquareCashDrawerScreen(),
-                      ),
-                    );
-                  },
-                ),
-                SqRow(
-                  title: sw ? 'Faida na hasara' : 'Profit & Loss',
-                  trailingText: formatMoney(snapshot.netProfit, currency),
-                  showChevron: true,
-                  onTap: () => _openReport(
-                    context,
-                    ReportData.profitLoss,
-                    'Financial Statement (P&L)',
-                    group: ReportGroup.accounting,
-                  ),
                 ),
                 SqRow(
                   title: sw ? 'Ripoti zote' : 'All Reports',

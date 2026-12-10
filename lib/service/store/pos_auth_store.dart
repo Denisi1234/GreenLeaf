@@ -8,15 +8,24 @@ mixin PosAuthStore on ChangeNotifier {
   List<StaffMemberData> get _staffMembers;
   bool get _isInitialized;
   String get _activeStoreId;
+  set _activeStoreId(String value);
   String? get currentUserId;
   Future<void> refreshFromServer();
+  Future<void> _saveUiConfig();
   String? get _currentUserId;
   set _currentUserId(String? value);
+  set _authenticatedUser(StaffMemberData? value);
+  StaffRoleData? get _authenticatedRole;
+  set _authenticatedRole(StaffRoleData? value);
+  StaffRoleData? staffRoleById(String roleId);
+  StaffRoleData _staffRoleFromMap(Map<String, Object?> map);
   String? get _lastAuthError;
   set _lastAuthError(String? value);
+  bool get _isLoggedIn;
   set _isLoggedIn(bool value);
   PhpApiClient? get cloudApi;
   Map<String, Object?> _staffMemberToMap(StaffMemberData staff);
+  StaffMemberData _staffMemberFromMap(Map<String, Object?> map);
   List<StaffRoleData> get _staffRoles;
   StorePreferences get _storePreferences;
   StaffMemberData? get currentUser;
@@ -46,7 +55,8 @@ mixin PosAuthStore on ChangeNotifier {
       {String? cloudPassword});
   ({String hash, String salt}) _hashPassword(String password);
   bool get _disposed;
-  Future<void> reloadFromLocal();
+  bool get _hasInjectedDatabase;
+  Future<void> reloadFromLocal({bool preserveCart = true});
   Future<AuditLogEntry> recordAuditEvent({
     required AuditModule module,
     required String action,
@@ -68,38 +78,108 @@ mixin PosAuthStore on ChangeNotifier {
   }
 
   bool _phoneMatches(String storedPhone, String inputIdentifier) {
+    final trimmedInput = inputIdentifier.trim();
+    if (!RegExp(r'^[+0-9\s\-()]+$').hasMatch(trimmedInput)) {
+      return false;
+    }
     final a = storedPhone.replaceAll(RegExp(r'[^0-9]'), '');
-    final b = inputIdentifier.replaceAll(RegExp(r'[^0-9]'), '');
+    final b = trimmedInput.replaceAll(RegExp(r'[^0-9]'), '');
     if (a.isEmpty || b.isEmpty) return false;
     if (a == b) return true;
     // Compare last 9 digits so 07XXXXXXXX, 2557XXXXXXXX, and +2557XXXXXXXX match.
     if (a.length >= 9 && b.length >= 9) {
       return a.substring(a.length - 9) == b.substring(b.length - 9);
     }
-    return a.endsWith(b) || b.endsWith(a);
+    return b.length >= 6 && (a.endsWith(b) || b.endsWith(a));
+  }
+
+  String _normalizeUsername(String raw) {
+    return raw
+        .trim()
+        .replaceFirst(RegExp(r'^@+'), '')
+        .replaceAll(RegExp(r'\s+'), '');
+  }
+
+  StaffMemberData? _findStaffMatch(
+    String identifier, {
+    String? serverUserId,
+    List<StaffMemberData>? pool,
+  }) {
+    final candidates = pool ?? _staffMembers;
+    final normalized = _normalizeUsername(identifier).toLowerCase();
+    final expectedStaffId =
+        serverUserId != null && serverUserId.isNotEmpty ? 'staff-$serverUserId' : null;
+    if (serverUserId != null && serverUserId.isNotEmpty) {
+      for (final staff in candidates) {
+        if (staff.id == expectedStaffId || staff.id == serverUserId) {
+          return staff;
+        }
+      }
+    }
+    // Check exact username match first so a username containing digits
+    // (e.g. "cashier1") never collides with a phone number suffix.
+    if (normalized.isNotEmpty) {
+      for (final staff in candidates) {
+        final staffUser = _normalizeUsername(staff.username).toLowerCase();
+        if (staffUser.isNotEmpty && staffUser == normalized) {
+          return staff;
+        }
+      }
+    }
+    for (final staff in candidates) {
+      final staffPhone = staff.phone.trim().replaceAll(RegExp(r'\s+'), '');
+      if (staffPhone.isNotEmpty && _phoneMatches(staffPhone, identifier)) {
+        return staff;
+      }
+    }
+    return null;
   }
 
   Future<bool> login(String identifier, String password) async {
     _lastAuthError = null;
-    final trimmed = identifier.trim().replaceAll(RegExp(r'\s+'), '');
+    final trimmed = _normalizeUsername(identifier);
     if (trimmed.isEmpty || password.isEmpty) {
       _lastAuthError = 'missing_credentials';
       return false;
     }
 
-    StaffMemberData? member;
-    for (final staff in _staffMembers) {
-      final staffPhone = staff.phone.trim().replaceAll(RegExp(r'\s+'), '');
-      final staffUser = staff.username.trim().replaceAll(RegExp(r'\s+'), '');
-      if (staffPhone.isNotEmpty && _phoneMatches(staffPhone, trimmed)) {
-        member = staff;
-        break;
-      }
-      if (staffUser.isNotEmpty &&
-          staffUser.toLowerCase() == trimmed.toLowerCase()) {
-        member = staff;
-        break;
-      }
+    StaffMemberData? member = _findStaffMatch(trimmed);
+    String? matchedCrossStoreId;
+    final activeInvalid = member != null &&
+        (!member.hasLogin ||
+            !member.isActive ||
+            !_verifyPassword(password, member.passwordSalt, member.passwordHash));
+    if (member == null || activeInvalid) {
+      // Fallback across all local store branches so a staff member from
+      // another store (including if an admin reused a username across stores)
+      // routes straight into their assigned store instead of leaking into another.
+      try {
+        final allRows = await _database.loadAllStaffMembers();
+        for (final row in allRows) {
+          final candidate = _staffMemberFromMap(row);
+          if (_findStaffMatch(trimmed, pool: [candidate]) == null) continue;
+          if (!candidate.hasLogin || !candidate.isActive) {
+            if (member == null) {
+              member = candidate;
+              matchedCrossStoreId = row['store_id'] as String?;
+            }
+            continue;
+          }
+          if (_verifyPassword(
+            password,
+            candidate.passwordSalt,
+            candidate.passwordHash,
+          )) {
+            member = candidate;
+            matchedCrossStoreId = row['store_id'] as String?;
+            break;
+          }
+          if (member == null) {
+            member = candidate;
+            matchedCrossStoreId = row['store_id'] as String?;
+          }
+        }
+      } catch (_) {}
     }
 
     if (member == null) {
@@ -118,8 +198,15 @@ mixin PosAuthStore on ChangeNotifier {
             token: api.token ?? '',
             user: api.user,
           );
+          final serverStoreId = (api.user['store_id'] as String?)?.trim() ?? '';
+          if (serverStoreId.isNotEmpty &&
+              !api.isOwner &&
+              serverStoreId != _activeStoreId) {
+            _activeStoreId = serverStoreId;
+            await _saveUiConfig();
+          }
           if (_cloudApi != null) {
-            _cloudApi!.storeId = _activeStoreId;
+            await _cloudApi!.switchStoreScope(_activeStoreId);
             _cloudApi!.onSynced = () {
               if (!_disposed && _isInitialized) {
                 reloadFromLocal();
@@ -162,14 +249,18 @@ mixin PosAuthStore on ChangeNotifier {
                 _staffMembers.indexWhere((s) => s.id == updatedMember.id);
             if (idx != -1) {
               _staffMembers[idx] = updatedMember;
-              await _database.saveStaffMember({
+              await _database.cacheStaffMemberLocal({
                 ..._staffMemberToMap(updatedMember),
                 'store_id': _activeStoreId,
               });
             }
             _currentUserId = updatedMember.id;
+            _authenticatedUser = updatedMember;
+            _authenticatedRole = staffRoleById(updatedMember.roleId);
           } else {
             _currentUserId = serverUserId;
+            _authenticatedUser = null;
+            _authenticatedRole = null;
           }
 
           _isLoggedIn = true;
@@ -311,8 +402,15 @@ mixin PosAuthStore on ChangeNotifier {
             token: api.token ?? '',
             user: api.user,
           );
+          final serverStoreId = (api.user['store_id'] as String?)?.trim() ?? '';
+          if (serverStoreId.isNotEmpty &&
+              !api.isOwner &&
+              serverStoreId != _activeStoreId) {
+            _activeStoreId = serverStoreId;
+            await _saveUiConfig();
+          }
           if (_cloudApi != null) {
-            _cloudApi!.storeId = _activeStoreId;
+            await _cloudApi!.switchStoreScope(_activeStoreId);
             _cloudApi!.onSynced = () {
               if (!_disposed && _isInitialized) {
                 reloadFromLocal();
@@ -336,12 +434,14 @@ mixin PosAuthStore on ChangeNotifier {
           if (idx != -1) {
             _staffMembers[idx] = updatedMember;
           }
-          await _database.saveStaffMember({
+          await _database.cacheStaffMemberLocal({
             ..._staffMemberToMap(updatedMember),
             'store_id': _activeStoreId,
           });
           _isLoggedIn = true;
           _currentUserId = updatedMember.id;
+          _authenticatedUser = updatedMember;
+          _authenticatedRole = staffRoleById(updatedMember.roleId);
           notifyListeners();
           unawaited(
             recordAuditEvent(
@@ -394,56 +494,48 @@ mixin PosAuthStore on ChangeNotifier {
       if (memberIndex != -1) {
         _staffMembers[memberIndex] = upgradedMember;
       }
-      await _database.saveStaffMember({
+      await _database.cacheStaffMemberLocal({
         ..._staffMemberToMap(upgradedMember),
         'store_id': _activeStoreId,
       });
     }
 
-    _isLoggedIn = true;
-    _currentUserId = member.id;
-
-    // When a cloud API is available, authenticate with the server so the
-    // session token is refreshed and data is pulled from the shared backend.
-    // This is what makes the same credentials work across different devices.
-    final api = cloudApi;
-    if (api != null) {
-      final loginIdentifier = member.phone.trim().isNotEmpty
-          ? member.phone.trim().replaceAll(RegExp(r'\s+'), '')
-          : member.username.trim();
+    StaffRoleData? resolvedRole = staffRoleById(member.roleId);
+    if (matchedCrossStoreId != null &&
+        matchedCrossStoreId.isNotEmpty &&
+        matchedCrossStoreId != _activeStoreId) {
       try {
-        await api.authenticate(
-          phone: loginIdentifier,
-          password: password,
-          register: false,
-        );
-        // Persist the session so the next app launch restores cloud mode
-        // and syncs automatically without requiring the user to log in again.
-        await _database.saveSyncSession(
-          endpoint: api.baseUrl,
-          token: api.token ?? '',
-          user: api.user,
-        );
-        // Pull the latest data from the shared server so a different device
-        // that made changes shows up immediately after login.
-        await refreshFromServer();
-      } on ApiException catch (error) {
-        if (error.status == 401) {
-          // Cloud rejected the password, but local verification already
-          // succeeded. Keep the local session so the till works offline;
-          // surface the mismatch for the user to resolve.
-          _lastAuthError = 'invalid_password';
-        } else {
-          // Network or server errors: keep the local session so the till
-          // still works, but surface the problem for retry.
-          _lastAuthError = error.message;
+        final crossRoles = (await _database.loadStaffRoles(matchedCrossStoreId))
+            .map(_staffRoleFromMap)
+            .toList();
+        for (final r in crossRoles) {
+          if (r.id == member.roleId) {
+            resolvedRole = r;
+            break;
+          }
         }
-      } catch (_) {
-        // Network unreachable: keep the local session, surface the issue.
-        _lastAuthError = 'Unable to reach the server. Working offline.';
+      } catch (_) {}
+      final isBranchAdmin = resolvedRole?.isOwnerAdmin ?? false;
+      // Branch-level staff (cashiers/managers) sign straight into their assigned
+      // store; store admins keep working in whichever store is active.
+      if (!isBranchAdmin || _staffMembers.isEmpty) {
+        _activeStoreId = matchedCrossStoreId;
+        final db = _database;
+        if (db is PosHybridDatabase) {
+          await db.switchStoreScope(_activeStoreId);
+        }
+        if (_cloudApi != null) {
+          await _cloudApi!.switchStoreScope(_activeStoreId);
+        }
+        await _saveUiConfig();
+        await reloadFromLocal(preserveCart: false);
       }
     }
 
+    _isLoggedIn = true;
+    _currentUserId = member.id;
+    _authenticatedUser = member;
+    _authenticatedRole = resolvedRole;
     notifyListeners();
     unawaited(
       recordAuditEvent(
@@ -456,7 +548,100 @@ mixin PosAuthStore on ChangeNotifier {
         summary: 'Signed in as ${member.name}',
       ),
     );
+
+    // Refresh cloud token and pull updates in the background after entering
+    // the workspace so offline-capable logins succeed instantaneously.
+    final api = cloudApi;
+    if (api != null) {
+      unawaited(
+        _syncCloudLoginInBackground(
+          api: api,
+          member: member,
+          identifier: trimmed,
+          password: password,
+        ),
+      );
+    }
+
     return true;
+  }
+
+  Future<void> _syncCloudLoginInBackground({
+    required PhpApiClient api,
+    required StaffMemberData member,
+    required String identifier,
+    required String password,
+  }) async {
+    final candidates = <String>{
+      if (_normalizeUsername(member.username).isNotEmpty)
+        _normalizeUsername(member.username),
+      if (member.phone.trim().isNotEmpty)
+        member.phone.trim().replaceAll(RegExp(r'\s+'), ''),
+      identifier,
+    };
+    var authenticated = false;
+    for (final candidate in candidates) {
+      if (_disposed || !_isLoggedIn || _currentUserId != member.id) return;
+      try {
+        await api.authenticate(
+          phone: candidate,
+          password: password,
+          register: false,
+        );
+        authenticated = true;
+        break;
+      } on ApiException catch (error) {
+        if (error.status == 401 || error.status == 422) {
+          continue;
+        }
+        return;
+      } catch (_) {
+        return;
+      }
+    }
+    if (!authenticated ||
+        _disposed ||
+        !_isLoggedIn ||
+        _currentUserId != member.id) {
+      return;
+    }
+    try {
+      await _database.saveSyncSession(
+        endpoint: api.baseUrl,
+        token: api.token ?? '',
+        user: api.user,
+      );
+      if (_disposed || !_isLoggedIn || _currentUserId != member.id) return;
+      await refreshFromServer();
+      if (_disposed || !_isLoggedIn || _currentUserId != member.id) return;
+      final serverUserId = api.user['id'] as String?;
+      final resolved = _staffMembers.firstWhere(
+        (s) => s.id == member.id,
+        orElse: () =>
+            _findStaffMatch(identifier, serverUserId: serverUserId) ?? member,
+      );
+      _currentUserId = resolved.id;
+      if (!resolved.passwordHash.startsWith(r'pbkdf2_sha256$')) {
+        final credentials = _hashPassword(password);
+        final cachedMember = resolved.copyWith(
+          passwordHash: credentials.hash,
+          passwordSalt: credentials.salt,
+          updatedAt: DateTime.now().toIso8601String(),
+        );
+        final resolvedIdx =
+            _staffMembers.indexWhere((s) => s.id == cachedMember.id);
+        if (resolvedIdx != -1) {
+          _staffMembers[resolvedIdx] = cachedMember;
+        }
+        await _database.cacheStaffMemberLocal({
+          ..._staffMemberToMap(cachedMember),
+          'store_id': _activeStoreId,
+        });
+      }
+      notifyListeners();
+    } catch (_) {
+      // Keep verified local session if background sync refresh fails.
+    }
   }
 
   /// Live server-first registration for the business owner using a verified
@@ -540,14 +725,18 @@ mixin PosAuthStore on ChangeNotifier {
         final idx = _staffMembers.indexWhere((s) => s.id == updatedOwner.id);
         if (idx != -1) {
           _staffMembers[idx] = updatedOwner;
-          await _database.saveStaffMember({
+          await _database.cacheStaffMemberLocal({
             ..._staffMemberToMap(updatedOwner),
             'store_id': _activeStoreId,
           });
         }
         _currentUserId = updatedOwner.id;
+        _authenticatedUser = updatedOwner;
+        _authenticatedRole = staffRoleById(updatedOwner.roleId);
       } else {
         _currentUserId = serverUserId;
+        _authenticatedUser = null;
+        _authenticatedRole = null;
       }
 
       _isLoggedIn = true;
@@ -604,7 +793,7 @@ mixin PosAuthStore on ChangeNotifier {
         ? username.trim()
         : cleanPhone;
 
-    await addStaffMember(
+    final created = await addStaffMember(
       name: name.trim(),
       phone: cleanPhone,
       roleId: chosenRoleId,
@@ -612,9 +801,23 @@ mixin PosAuthStore on ChangeNotifier {
       password: password,
     );
 
-    final ok = await login(cleanPhone, password);
-    if (!ok && _lastAuthError == null) _lastAuthError = 'login_failed';
-    return ok;
+    _isLoggedIn = true;
+    _currentUserId = created.id;
+    _authenticatedUser = created;
+    _authenticatedRole = staffRoleById(created.roleId);
+    notifyListeners();
+    unawaited(
+      recordAuditEvent(
+        module: AuditModule.settings,
+        action: 'auth.login_success',
+        severity: AuditSeverity.info,
+        entityType: 'Session',
+        entityId: created.id,
+        entityLabel: created.name,
+        summary: 'Signed in as ${created.name}',
+      ),
+    );
+    return true;
   }
 
   Future<bool> changeCurrentUserPassword({
@@ -774,6 +977,8 @@ mixin PosAuthStore on ChangeNotifier {
       if (_verifyStaffPin(member.id, trimmed)) {
         final prevName = currentUser?.name ?? 'Unknown';
         _currentUserId = member.id;
+        _authenticatedUser = member;
+        _authenticatedRole = staffRoleById(member.roleId);
         _isLoggedIn = true;
         _lastAuthError = null;
         notifyListeners();
@@ -813,7 +1018,29 @@ mixin PosAuthStore on ChangeNotifier {
       _lastAuthError = target == null ? 'user_not_found' : 'account_inactive';
       return false;
     }
+
+    final targetRole = staffRoleById(target.roleId);
+    final targetIsPrivileged = (targetRole?.isOwnerAdmin ?? false) ||
+        (targetRole?.permissions.contains('Manage Staff') ?? false) ||
+        (targetRole?.permissions.contains('System Settings') ?? false);
+    final activeUser = currentUser;
+    final activeRole = activeUser == null
+        ? _authenticatedRole
+        : (staffRoleById(activeUser.roleId) ?? _authenticatedRole);
+    final currentIsAdmin = activeRole?.isOwnerAdmin ?? false;
+
+    // Admins stay on the Admin interface rather than switching into a cashier.
+    if (currentIsAdmin && target.id != activeUser?.id && !targetIsPrivileged) {
+      _lastAuthError = 'admin_cannot_switch_to_cashier';
+      return false;
+    }
+
     final hasPin = (_storePreferences.staffPins[staffId] ?? '').isNotEmpty;
+    // Cashiers cannot switch into a privileged Admin/Manager account without a PIN.
+    if (!currentIsAdmin && targetIsPrivileged && !hasPin && !bypassPin) {
+      _lastAuthError = 'pin_required';
+      return false;
+    }
     if (hasPin && !bypassPin) {
       if (pin == null || !_verifyStaffPin(staffId, pin)) {
         _lastAuthError = 'invalid_pin';
@@ -822,6 +1049,8 @@ mixin PosAuthStore on ChangeNotifier {
     }
     final prevName = currentUser?.name ?? 'Unknown';
     _currentUserId = target.id;
+    _authenticatedUser = target;
+    _authenticatedRole = staffRoleById(target.roleId);
     _isLoggedIn = true;
     _lastAuthError = null;
     notifyListeners();
@@ -878,9 +1107,13 @@ mixin PosAuthStore on ChangeNotifier {
     // before the next sign-in, causing valid credentials to be rejected.
     // `api.logout()` above already clears the server token.
     _cloudApi?.stopAutoSync();
-    _cloudApi ??= PosHybridDatabase(PhpApiClient(api?.baseUrl));
+    if (!_hasInjectedDatabase) {
+      _cloudApi ??= PosHybridDatabase(PhpApiClient(api?.baseUrl));
+    }
     _isLoggedIn = false;
     _currentUserId = null;
+    _authenticatedUser = null;
+    _authenticatedRole = null;
     _lastAuthError = null;
     notifyListeners();
   }

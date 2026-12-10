@@ -45,8 +45,8 @@ extension PosReportMultiStoreTables on PosReportData {
       final items = snap.inventory.cast<InventoryProductItem>();
       final units = roundQuantity(
           items.fold<double>(0, (sum, i) => sum + i.stockCount));
-      final costValue = _sum(items, (i) => i.purchasePrice * i.stockCount);
-      final retailValue = _sum(items, (i) => i.sellingPrice * i.stockCount);
+      final costValue = _sum(items, (i) => i.inventoryCostValue);
+      final retailValue = _sum(items, (i) => i.inventoryRetailValue);
       rows.add([snap.label, items.length, units, costValue, retailValue]);
     }
     rows.sort((a, b) => (b[3] as num).compareTo(a[3] as num));
@@ -303,7 +303,7 @@ extension PosReportMultiStoreTables on PosReportData {
       final customers = snap.customers.cast<CustomerData>();
       final revenue = _sum(sales, (s) => s.order.total);
       final expenseTotal = _sum(spending, (e) => e.amount);
-      final stockValue = _sum(inventory, (i) => i.purchasePrice * i.stockCount);
+      final stockValue = _sum(inventory, (i) => i.inventoryCostValue);
       final credit = _sum(customers.where((c) => c.debitBalance > 0), (c) => c.debitBalance);
       rows.add([snap.label, sales.length, revenue, expenseTotal, revenue - expenseTotal, stockValue, customers.length, credit]);
     }

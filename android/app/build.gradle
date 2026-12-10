@@ -113,3 +113,25 @@ dependencies {
   implementation "com.google.android.play:app-update:2.1.0"
   implementation "com.google.android.play:app-update-ktx:2.1.0"
 }
+
+// Release builds must never be signed with the debug key. This check only runs
+// for release/bundle tasks, so debug CI builds and local development still work
+// without a keystore while a production build fails fast when secrets are absent.
+tasks.register("validateReleaseSigning") {
+  doLast {
+    if (!keystorePropertiesFile.exists()) {
+      throw new GradleException(
+        "Release signing is not configured. Create android/key.properties and " +
+        "android/app/upload-keystore.jks, or run the release workflow with CI secrets."
+      )
+    }
+  }
+}
+
+afterEvaluate {
+  tasks.matching {
+    it.name in ["assembleRelease", "bundleRelease", "assembleProdRelease", "bundleProdRelease"]
+  }.configureEach {
+    dependsOn("validateReleaseSigning")
+  }
+}

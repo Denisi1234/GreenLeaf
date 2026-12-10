@@ -394,40 +394,18 @@ class _SquareChartOfAccountsScreenState
                                 const SizedBox(width: 8),
                                 GestureDetector(
                                   onTap: () async {
-                                    final ok = await showDialog<bool>(
-                                      context: context,
-                                      builder: (dCtx) => AlertDialog(
-                                        title: Text(
-                                          sw
-                                              ? 'Futa kumbukumbu?'
-                                              : 'Delete journal entry?',
-                                        ),
-                                        content: Text(
-                                          sw
-                                              ? 'Kumbukumbu hii itaondolewa kwenye leja.'
-                                              : 'This entry will be permanently removed from the ledger.',
-                                        ),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () =>
-                                                Navigator.of(dCtx).pop(false),
-                                            child:
-                                                Text(sw ? 'Ghairi' : 'Cancel'),
-                                          ),
-                                          TextButton(
-                                            onPressed: () =>
-                                                Navigator.of(dCtx).pop(true),
-                                            child: Text(
-                                              sw ? 'Futa' : 'Delete',
-                                              style: TextStyle(
-                                                color: SqColors.negativeFg,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                                    final ok = await showSqConfirmSheet(
+                                      context,
+                                      title: sw
+                                          ? 'Futa kumbukumbu?'
+                                          : 'Delete journal entry?',
+                                      message: sw
+                                          ? 'Kumbukumbu hii itaondolewa kwenye leja.'
+                                          : 'This entry will be permanently removed from the ledger.',
+                                      cancelLabel: sw ? 'Ghairi' : 'Cancel',
+                                      confirmLabel: sw ? 'Futa' : 'Delete',
                                     );
-                                    if (ok != true) return;
+                                    if (!ok) return;
                                     await store.deleteJournalEntry(e.id!);
                                     if (!context.mounted) return;
                                     showSqToast(
@@ -1373,39 +1351,18 @@ class _SquareBankReconciliationScreenState
                         onLongPress: e.id == null
                             ? null
                             : () async {
-                                final ok = await showDialog<bool>(
-                                  context: context,
-                                  builder: (dCtx) => AlertDialog(
-                                    title: Text(
-                                      sw
-                                          ? 'Futa mstari wa benki?'
-                                          : 'Delete statement line?',
-                                    ),
-                                    content: Text(
-                                      sw
-                                          ? 'Ondoa "${e.description}" kwenye orodha ya ulinganisho?'
-                                          : 'Remove "${e.description}" from bank reconciliation?',
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.of(dCtx).pop(false),
-                                        child: Text(sw ? 'Ghairi' : 'Cancel'),
-                                      ),
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.of(dCtx).pop(true),
-                                        child: Text(
-                                          sw ? 'Futa' : 'Delete',
-                                          style: TextStyle(
-                                            color: SqColors.negativeFg,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                final ok = await showSqConfirmSheet(
+                                  context,
+                                  title: sw
+                                      ? 'Futa mstari wa benki?'
+                                      : 'Delete statement line?',
+                                  message: sw
+                                      ? 'Ondoa "${e.description}" kwenye orodha ya ulinganisho?'
+                                      : 'Remove "${e.description}" from bank reconciliation?',
+                                  cancelLabel: sw ? 'Ghairi' : 'Cancel',
+                                  confirmLabel: sw ? 'Futa' : 'Delete',
                                 );
-                                if (ok != true) return;
+                                if (!ok) return;
                                 await store.deleteBankTransaction(e.id!);
                                 if (!context.mounted) return;
                                 showSqToast(

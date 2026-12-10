@@ -76,10 +76,11 @@ class _SquarePrinterPickerSheetState extends State<_SquarePrinterPickerSheet> {
             future: _future,
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 28),
-                  child: Center(
-                    child: CircularProgressIndicator(color: SqColors.primary),
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: SqSpace.sm),
+                  child: SqListSkeleton(
+                    count: 3,
+                    showTrailing: false,
                   ),
                 );
               }

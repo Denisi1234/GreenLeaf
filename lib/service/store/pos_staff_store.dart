@@ -9,6 +9,9 @@ mixin PosStaffStore on ChangeNotifier {
   PhpApiClient? get cloudApi;
   bool hasPermission(String permission);
   StaffMemberData? get currentUser;
+  StaffMemberData? get _authenticatedUser;
+  set _authenticatedUser(StaffMemberData? value);
+  set _authenticatedRole(StaffRoleData? value);
   Future<AuditLogEntry> recordAuditEvent({
     required AuditModule module,
     required String action,
@@ -195,6 +198,8 @@ mixin PosStaffStore on ChangeNotifier {
       throw StateError('You do not have permission to manage staff.');
     }
     final now = DateTime.now().toIso8601String();
+    final cleanUsername =
+        username.trim().replaceFirst(RegExp(r'^@+'), '').replaceAll(RegExp(r'\s+'), '');
     final credentials = password == null || password.isEmpty
         ? (hash: '', salt: '')
         : _hashPassword(password);
@@ -202,12 +207,12 @@ mixin PosStaffStore on ChangeNotifier {
     return saveStaffMember(
       StaffMemberData(
         id: 'staff-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32).toRadixString(16)}',
-        name: name,
-        email: email,
-        phone: phone,
+        name: name.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
         roleId: roleId,
         createdAt: now,
-        username: username,
+        username: cleanUsername,
         passwordHash: credentials.hash,
         passwordSalt: credentials.salt,
         employeeNumber: employeeNumber,
@@ -233,7 +238,16 @@ mixin PosStaffStore on ChangeNotifier {
     StaffMemberData member, {
     String? newPassword,
   }) async {
-    var next = member;
+    final cleanUsername = member.username
+        .trim()
+        .replaceFirst(RegExp(r'^@+'), '')
+        .replaceAll(RegExp(r'\s+'), '');
+    var next = member.copyWith(
+      name: member.name.trim(),
+      email: member.email.trim(),
+      phone: member.phone.trim(),
+      username: cleanUsername,
+    );
     if (newPassword != null && newPassword.isNotEmpty) {
       final credentials = _hashPassword(newPassword);
       next = next.copyWith(
@@ -273,11 +287,20 @@ mixin PosStaffStore on ChangeNotifier {
   }
 
   bool staffUsernameExists(String username, {String? excludingId}) {
-    final needle = username.trim().toLowerCase();
+    final needle = username
+        .trim()
+        .replaceFirst(RegExp(r'^@+'), '')
+        .replaceAll(RegExp(r'\s+'), '')
+        .toLowerCase();
     if (needle.isEmpty) return false;
     for (final staff in _staffMembers) {
       if (staff.id == excludingId) continue;
-      if (staff.username.trim().toLowerCase() == needle) return true;
+      final existing = staff.username
+          .trim()
+          .replaceFirst(RegExp(r'^@+'), '')
+          .replaceAll(RegExp(r'\s+'), '')
+          .toLowerCase();
+      if (existing == needle) return true;
     }
     return false;
   }
@@ -316,8 +339,12 @@ mixin PosStaffStore on ChangeNotifier {
         break;
       }
     }
-    await _database.deleteStaffMember(staffId);
+    await _database.deleteStaffMember(staffId, _activeStoreId);
     _staffMembers.removeWhere((staff) => staff.id == staffId);
+    if (_authenticatedUser?.id == staffId) {
+      _authenticatedUser = null;
+      _authenticatedRole = null;
+    }
     notifyListeners();
     unawaited(
       recordAuditEvent(

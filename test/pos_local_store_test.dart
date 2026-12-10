@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:aza_pos/service/accounting_model.dart';
+import 'package:aza_pos/service/app_crash_reporter.dart';
+import 'package:aza_pos/service/debit_entry_model.dart';
 import 'package:aza_pos/service/expense_model.dart';
 import 'package:aza_pos/service/pos_local_store.dart';
 import 'package:aza_pos/service/register_shift_model.dart';
@@ -744,6 +747,70 @@ void main() {
       expect(await store.login('jane.cashier', 'secret123'), isTrue);
     });
 
+    test(
+        'employee username containing digits does not collide with owner phone suffix and supports @username',
+        () async {
+      await store.saveStaffRole(const StaffRoleData(
+        id: 'owner',
+        title: 'Owner',
+        subtitle: 'Full access',
+        permissions: ['Manage Staff', 'System Settings'],
+        sortOrder: 0,
+      ));
+      await store.saveStaffRole(const StaffRoleData(
+        id: 'cashier',
+        title: 'Cashier',
+        subtitle: 'POS only',
+        permissions: ['View Sales'],
+        sortOrder: 1,
+      ));
+      await store.addStaffMember(
+        name: 'Owner One',
+        phone: '0712345671',
+        roleId: 'owner',
+        username: 'ownerone',
+        password: 'ownerpass1',
+      );
+      final employee = await store.addStaffMember(
+        name: 'Asha Cashier',
+        phone: '',
+        roleId: 'cashier',
+        username: '@cashier1',
+        password: 'employeepass1',
+      );
+      expect(employee.username, 'cashier1');
+
+      expect(await store.login('cashier1', 'employeepass1'), isTrue);
+      expect(store.currentUser?.id, employee.id);
+      expect(store.hasPermission('System Settings'), isFalse);
+
+      await store.logout();
+      expect(await store.login('@CASHIER1', 'employeepass1'), isTrue);
+      expect(store.currentUser?.id, employee.id);
+
+      // Simulate server pull replacing staff rows with empty server password hashes;
+      // cached local PBKDF2 hash must be preserved by username fallback.
+      await database.replaceStaffMembers([
+        {
+          'id': 'server-99',
+          'store_id': store.activeStoreId,
+          'name': 'Asha Cashier',
+          'email': '',
+          'phone': '',
+          'role_id': 'cashier',
+          'created_at': employee.createdAt,
+          'username': 'cashier1',
+          'password_hash': '',
+          'password_salt': '',
+          'status': 'active',
+        },
+      ], store.activeStoreId);
+      await store.logout();
+      await store.reloadFromLocal();
+      expect(await store.login('cashier1', 'employeepass1'), isTrue);
+      expect(store.currentUser?.id, 'server-99');
+    });
+
     test('inactive staff cannot sign in', () async {
       final member = await store.addStaffMember(
         name: 'Jane',
@@ -1095,6 +1162,451 @@ void main() {
         throwsStateError,
       );
       expect(store.orders, hasLength(1));
+    });
+
+    test('adding more than 3 items rapidly and reloading preserves full cart',
+        () async {
+      for (var i = 1; i <= 6; i++) {
+        await addProduct(
+          code: 'P30$i',
+          name: 'Product $i',
+          sellingPrice: 500.0 * i,
+          stockCount: 10,
+        );
+      }
+
+      for (final product in store.products) {
+        expect(store.addToCart(product), isTrue);
+      }
+      expect(store.cartItems, hasLength(6));
+      expect(store.cartCount, 6);
+
+      // Simulate background sync reload while cashier has 6 items in active cart.
+      await store.reloadFromLocal();
+      expect(store.cartItems, hasLength(6));
+      expect(store.cartCount, 6);
+
+      // Let serialized SQLite cart writes settle and confirm all 6 persisted.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final persisted = await database.loadCart(store.activeStoreId);
+      expect(persisted, hasLength(6));
+    });
+
+    test('hasPermission fails closed when active session loses staff profile',
+        () async {
+      await store.saveStaffRole(const StaffRoleData(
+        id: 'owner',
+        title: 'Owner',
+        subtitle: 'Full access',
+        permissions: ['Manage Staff', 'System Settings'],
+        sortOrder: 0,
+      ));
+      await store.addStaffMember(
+        name: 'Alice',
+        phone: '0700000011',
+        roleId: 'owner',
+        username: 'alice',
+        password: 'password123',
+      );
+      final second = await store.addStaffMember(
+        name: 'Bob',
+        phone: '0700000012',
+        roleId: 'owner',
+        username: 'bob',
+        password: 'password123',
+      );
+      expect(await store.login('bob', 'password123'), isTrue);
+      expect(store.hasPermission('System Settings'), isTrue);
+
+      await store.deleteStaffMember(second.id);
+      expect(store.currentUser, isNull);
+      expect(store.isLoggedIn, isTrue);
+      expect(store.hasPermission('System Settings'), isFalse);
+    });
+  });
+
+  group('AppCrashReporter', () {
+    test('records, bounds size, and clears diagnostic logs', () async {
+      AppCrashReporter.resetForTests();
+      final tempDir = Directory.systemTemp.createTempSync('azapos_crash_test_');
+      addTearDown(() {
+        AppCrashReporter.resetForTests();
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+      AppCrashReporter.directoryOverrideForTests = () async => tempDir;
+
+      await AppCrashReporter.record(
+        StateError('Sample checkout failure'),
+        StackTrace.current,
+        context: 'UnitTest',
+      );
+      final log = await AppCrashReporter.readLog();
+      expect(log, contains('[UnitTest] Bad state: Sample checkout failure'));
+
+      // Verify log rotation keeps file bounded near maxLogBytes.
+      final bigMessage = 'X' * 20000;
+      for (var i = 0; i < 6; i++) {
+        await AppCrashReporter.record(bigMessage, StackTrace.empty);
+      }
+      final rotated = await AppCrashReporter.readLog();
+      expect(rotated.length, lessThanOrEqualTo(AppCrashReporter.maxLogBytes));
+
+      await AppCrashReporter.clearLog();
+      expect(await AppCrashReporter.readLog(), isEmpty);
+    });
+  });
+
+  group('Multi-Store branches & stock transfers', () {
+    test(
+        'creating branch copies catalog and owner, preserves sign-in, and transfers stock cleanly',
+        () async {
+      await store.saveStaffRole(const StaffRoleData(
+        id: 'owner',
+        title: 'Owner',
+        subtitle: 'Full access',
+        permissions: [
+          'View Sales',
+          'Manage Inventory',
+          'Manage Staff',
+          'System Settings',
+        ],
+        sortOrder: 0,
+      ));
+      await store.register(
+        name: 'Branch Owner',
+        phone: '0712000111',
+        password: 'ownerpass1',
+      );
+      await addProduct(
+        code: 'SKU-1',
+        name: 'Rice 5kg',
+        sellingPrice: 12000,
+        stockCount: 15,
+      );
+
+      final branch = await store.createStore(
+        name: 'Mwanza Branch',
+        address: 'Nyerere Rd',
+        contact: '0712000222',
+        copyProductsFromStoreId: store.activeStoreId,
+        copyStockQuantities: false,
+      );
+      expect(store.stores.any((s) => s.id == branch.id), isTrue);
+
+      final branchInventory = await database.loadInventory(branch.id);
+      expect(branchInventory.single.code, 'SKU-1');
+      expect(branchInventory.single.stockCount, 0);
+
+      await store.transferStockBetweenStores(
+        fromStoreId: 'store-default',
+        toStoreId: branch.id,
+        productCode: 'SKU-1',
+        quantity: 4,
+        notes: 'Initial dispatch',
+      );
+      expect(store.inventory.single.stockCount, 11);
+      expect((await database.loadInventory(branch.id)).single.stockCount, 4);
+
+      await expectLater(
+        store.transferStockBetweenStores(
+          fromStoreId: 'store-default',
+          toStoreId: branch.id,
+          productCode: 'SKU-1',
+          quantity: 50,
+        ),
+        throwsStateError,
+      );
+
+      // Transfer a brand-new SKU not yet in destination branch.
+      await addProduct(
+        code: 'SKU-2',
+        name: 'Sugar 1kg',
+        sellingPrice: 3500,
+        stockCount: 5,
+      );
+      await store.transferStockBetweenStores(
+        fromStoreId: 'store-default',
+        toStoreId: branch.id,
+        productCode: 'SKU-2',
+        quantity: 2,
+      );
+      final destAfter = await database.loadInventory(branch.id);
+      expect(destAfter.firstWhere((i) => i.code == 'SKU-2').stockCount, 2);
+
+      // Switch active branch and verify owner remains Store Admin (not cashier)
+      // even when the branch has separate local cashiers and no copied admin row.
+      await store.switchStore(branch.id);
+      expect(store.activeStoreId, branch.id);
+      expect(store.currentUser, isNotNull);
+      expect(store.currentUser?.name, 'Branch Owner');
+      expect(store.hasPermission('System Settings'), isTrue);
+      expect(store.hasPermission('Manage Staff'), isTrue);
+      expect(store.profile.storeName, 'Mwanza Branch');
+
+      await store.saveStaffRole(const StaffRoleData(
+        id: 'role-cashier',
+        title: 'Cashier',
+        subtitle: 'Till only',
+        permissions: ['View Sales'],
+        sortOrder: 1,
+      ));
+      await store.addStaffMember(
+        name: 'Mwanza Cashier',
+        phone: '0712000999',
+        roleId: 'role-cashier',
+        username: 'mwanzacash1',
+        password: 'cashierpass',
+      );
+      // Owner still stays Admin in Mwanza Branch despite cashier existing there.
+      expect(store.hasPermission('System Settings'), isTrue);
+
+      // Switching back to default store preserves default store's own staff & profile
+      // (composite PK (id, store_id) prevented role/staff overwrite).
+      await store.switchStore('store-default');
+      expect(store.activeStoreId, 'store-default');
+      expect(store.staffMembers.any((m) => m.username == 'mwanzacash1'), isFalse);
+      expect(store.staffMembers.any((m) => m.name == 'Branch Owner'), isTrue);
+      expect(store.hasPermission('System Settings'), isTrue);
+
+      // Logging out from Branch 2 and logging back in as Owner keeps Admin role.
+      await store.switchStore(branch.id);
+      await store.logout();
+      expect(await store.login('0712000111', 'ownerpass1'), isTrue);
+      expect(store.currentUser?.name, 'Branch Owner');
+      expect(store.hasPermission('System Settings'), isTrue);
+
+      // Logging in as Branch 2 cashier routes directly into Branch 2 as Cashier.
+      await store.switchStore('store-default');
+      await store.logout();
+      expect(await store.login('mwanzacash1', 'cashierpass'), isTrue);
+      expect(store.activeStoreId, branch.id);
+      expect(store.currentUser?.name, 'Mwanza Cashier');
+      expect(store.hasPermission('System Settings'), isFalse);
+    });
+
+    test(
+        'switchCashier prevents admin from switching to cashier and blocks cashier->admin escalation',
+        () async {
+      await store.saveStaffRole(const StaffRoleData(
+        id: 'owner',
+        title: 'Owner',
+        subtitle: 'Full access',
+        permissions: ['View Sales', 'Manage Staff', 'System Settings'],
+        sortOrder: 0,
+      ));
+      await store.saveStaffRole(const StaffRoleData(
+        id: 'role-cashier',
+        title: 'Cashier',
+        subtitle: 'POS only',
+        permissions: ['View Sales'],
+        sortOrder: 1,
+      ));
+      final owner = await store.addStaffMember(
+        name: 'Store Owner',
+        phone: '0700000100',
+        roleId: 'owner',
+        username: 'owneruser',
+        password: 'ownerpass1',
+      );
+      final cashierA = await store.addStaffMember(
+        name: 'Cashier A',
+        phone: '0700000101',
+        roleId: 'role-cashier',
+        username: 'cashiera',
+        password: 'pass1234',
+      );
+      final cashierB = await store.addStaffMember(
+        name: 'Cashier B',
+        phone: '0700000102',
+        roleId: 'role-cashier',
+        username: 'cashierb',
+        password: 'pass1234',
+      );
+
+      expect(await store.login('owneruser', 'ownerpass1'), isTrue);
+      expect(await store.switchCashier(cashierA.id), isFalse);
+      expect(store.lastAuthError, 'admin_cannot_switch_to_cashier');
+      expect(store.currentUser?.id, owner.id);
+
+      await store.logout();
+      expect(await store.login('cashiera', 'pass1234'), isTrue);
+      // Cashier cannot tap into Owner account without a PIN.
+      expect(await store.switchCashier(owner.id), isFalse);
+      expect(store.lastAuthError, 'pin_required');
+      expect(store.currentUser?.id, cashierA.id);
+
+      // Cashier A can still switch to Cashier B.
+      expect(await store.switchCashier(cashierB.id), isTrue);
+      expect(store.currentUser?.id, cashierB.id);
+    });
+
+    test(
+        'clearStoreInventory empties a branch catalog without affecting Default Store',
+        () async {
+      await store.saveStaffRole(const StaffRoleData(
+        id: 'owner',
+        title: 'Owner',
+        subtitle: 'Full access',
+        permissions: [
+          'View Sales',
+          'Manage Inventory',
+          'Manage Staff',
+          'System Settings',
+        ],
+        sortOrder: 0,
+      ));
+      await store.addStaffMember(
+        name: 'Branch Owner',
+        phone: '0700000200',
+        roleId: 'owner',
+        username: 'branchowner2',
+        password: 'ownerpass2',
+      );
+      expect(await store.login('branchowner2', 'ownerpass2'), isTrue);
+
+      await addProduct(
+        code: 'SKU-DEF',
+        name: 'Default Flour',
+        sellingPrice: 2500,
+        stockCount: 12,
+      );
+
+      final branch = await store.createStore(
+        name: 'Arusha Branch',
+        copyProductsFromStoreId: 'store-default',
+        copyStockQuantities: true,
+      );
+      expect((await database.loadInventory(branch.id)).map((e) => e.code),
+          ['SKU-DEF']);
+
+      final removed = await store.clearStoreInventory(branch.id);
+      expect(removed, 1);
+      expect(await database.loadInventory(branch.id), isEmpty);
+      expect(store.inventory.map((e) => e.code), ['SKU-DEF']);
+
+      await store.switchStore(branch.id);
+      expect(store.inventory, isEmpty);
+
+      await expectLater(
+        store.clearStoreInventory('store-default'),
+        throwsStateError,
+      );
+    });
+
+    test(
+        'cashiers belong strictly to the store where admin created them and cannot switch stores',
+        () async {
+      await store.saveStaffRole(const StaffRoleData(
+        id: 'owner',
+        title: 'Owner',
+        subtitle: 'Full access',
+        permissions: [
+          'View Sales',
+          'Manage Inventory',
+          'Manage Staff',
+          'System Settings',
+        ],
+        sortOrder: 0,
+      ));
+      await store.saveStaffRole(const StaffRoleData(
+        id: 'role-cashier',
+        title: 'Cashier',
+        subtitle: 'POS only',
+        permissions: ['View Sales', 'Process Returns', 'Discounts'],
+        sortOrder: 1,
+      ));
+      await store.addStaffMember(
+        name: 'Store Owner',
+        phone: '0700000300',
+        roleId: 'owner',
+        username: 'multiowner',
+        password: 'ownerpass3',
+      );
+      expect(await store.login('multiowner', 'ownerpass3'), isTrue);
+
+      // Admin creates Store X cashier in Default Store.
+      final cashierX = await store.addStaffMember(
+        name: 'Cashier X',
+        phone: '0700000301',
+        roleId: 'role-cashier',
+        username: 'cashier1',
+        password: 'passX123',
+      );
+
+      // Admin creates Store Y and switches into Store Y to create Cashier Y.
+      final branchY = await store.createStore(name: 'Store Y');
+      await store.switchStore(branchY.id);
+      // Store Y must NOT include Cashier X from Default Store.
+      expect(store.staffMembers.any((m) => m.id == cashierX.id), isFalse);
+
+      final cashierY = await store.addStaffMember(
+        name: 'Cashier Y',
+        phone: '0700000302',
+        roleId: 'role-cashier',
+        username: 'cashier1',
+        password: 'passY123',
+      );
+      expect(store.staffMembers.any((m) => m.id == cashierY.id), isTrue);
+
+      // Switching back to Default Store does NOT include Cashier Y.
+      await store.switchStore('store-default');
+      expect(store.staffMembers.any((m) => m.id == cashierY.id), isFalse);
+      expect(store.staffMembers.any((m) => m.id == cashierX.id), isTrue);
+
+      // Even if Store Y is open on the device, logging in with Cashier X's
+      // credentials routes straight to Store X and blocks store switching.
+      await store.switchStore(branchY.id);
+      await store.logout();
+      expect(await store.login('cashier1', 'passX123'), isTrue);
+      expect(store.activeStoreId, 'store-default');
+      expect(store.currentUser?.id, cashierX.id);
+      expect(store.canSwitchStores, isFalse);
+      await expectLater(store.switchStore(branchY.id), throwsStateError);
+
+      // From Default Store, logging in with Cashier Y's credentials routes
+      // straight to Store Y and also blocks store switching back to Store X.
+      await store.logout();
+      expect(await store.login('cashier1', 'passY123'), isTrue);
+      expect(store.activeStoreId, branchY.id);
+      expect(store.currentUser?.id, cashierY.id);
+      expect(store.canSwitchStores, isFalse);
+      await expectLater(store.switchStore('store-default'), throwsStateError);
+    });
+
+    test(
+        'recordDebtCharge tracks standalone debit without sales and reverses cleanly',
+        () async {
+      final customer = CustomerData(
+        id: 'CUST-MANUAL-1',
+        name: 'Juma Ally',
+        phone: '0711223344',
+      );
+      await store.addCustomer(customer);
+
+      final charged = await store.recordDebtCharge(
+        customerId: customer.id,
+        amount: 12000,
+        note: 'Opening balance',
+      );
+      expect(charged?.debitBalance, 12000);
+      expect(store.outstandingDebit, 12000);
+      final ledger = store.debitEntriesFor(customer.id);
+      expect(ledger, hasLength(1));
+      expect(ledger.single.type, DebitType.charge);
+      expect(ledger.single.orderId, isNull);
+      expect(ledger.single.note, 'Opening balance');
+
+      final afterPay = await store.recordDebtPayment(
+        customerId: customer.id,
+        amount: 5000,
+        note: 'Cash',
+      );
+      expect(afterPay?.debitBalance, 7000);
+
+      await store.deleteDebitEntry(ledger.single.id);
+      expect(store.customerById(customer.id)?.debitBalance, 0);
     });
   });
 }

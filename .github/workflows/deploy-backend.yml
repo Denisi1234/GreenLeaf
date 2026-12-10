@@ -1,0 +1,72 @@
+name: Deploy Backend
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Why are you deploying?"
+        required: false
+        type: string
+  push:
+    tags:
+      - "backend-v*"
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Upload PHP API to cPanel
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate deployment secrets
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_SERVER_DIR: ${{ secrets.FTP_SERVER_DIR }}
+        run: |
+          set -euo pipefail
+          for name in FTP_SERVER FTP_USERNAME FTP_PASSWORD FTP_SERVER_DIR; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required repository secret: $name"
+              exit 1
+            fi
+          done
+
+      # The server keeps its own backend/.env, storage/ and tests/. They are
+      # excluded so a deploy can never overwrite production credentials or data.
+      - name: Deploy backend via FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ./backend/
+          server-dir: ${{ secrets.FTP_SERVER_DIR }}
+          dangerous-clean-slate: false
+          exclude: |
+            **/.env
+            **/.env.*
+            **/storage/**
+            **/tests/**
+            **/.dockerignore
+            **/.gitignore
+            **/Dockerfile
+            **/docker-compose.yml
+            **/*.md
+
+      - name: Summary
+        run: |
+          echo "### Backend deployed" >> "$GITHUB_STEP_SUMMARY"
+          echo "Files uploaded from \`backend/\` to cPanel with FTPS." >> "$GITHUB_STEP_SUMMARY"
+          echo "Server-side \`.env\`, \`storage/\` and \`tests/\` were preserved." >> "$GITHUB_STEP_SUMMARY"

@@ -10,6 +10,8 @@ mixin PosSettingsStore on ChangeNotifier {
   set _receiptSettings(ReceiptSettings value);
   TaxSettings get _taxSettings;
   set _taxSettings(TaxSettings value);
+  List<Store> get _stores;
+  Future<void> saveStore(Store store);
   StorePreferences get _storePreferences;
   set _storePreferences(StorePreferences value);
   String get _languageCode;
@@ -364,7 +366,21 @@ mixin PosSettingsStore on ChangeNotifier {
     if (!hasPermission('System Settings')) {
       throw StateError('You do not have permission to change system settings.');
     }
-    await _database.saveAppProfile(_profileToMap(profile));
+    if (_activeStoreId == _defaultStoreId) {
+      await _database.saveAppProfile(_profileToMap(profile));
+    }
+    final activeIdx = _stores.indexWhere((s) => s.id == _activeStoreId);
+    if (activeIdx != -1) {
+      await saveStore(
+        _stores[activeIdx].copyWith(
+          name: profile.storeName.trim().isNotEmpty
+              ? profile.storeName.trim()
+              : _stores[activeIdx].name,
+          address: profile.physicalAddress.trim(),
+          contact: profile.contactNumber.trim(),
+        ),
+      );
+    }
     _profile = profile;
     if (_storePreferences.currencyCode != profile.currencyCode) {
       _storePreferences =
@@ -389,7 +405,7 @@ mixin PosSettingsStore on ChangeNotifier {
       'store_name': profile.storeName,
       'owner_name': profile.ownerName,
       'role_title': profile.roleTitle,
-      'business_category': BusinessCategory.retail.storageKey,
+      'business_category': 'Retail',
       'contact_number': profile.contactNumber,
       'email_address': profile.emailAddress,
       'physical_address': profile.physicalAddress,

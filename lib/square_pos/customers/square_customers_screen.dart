@@ -27,13 +27,30 @@ class SquareCustomersScreen extends StatefulWidget {
     BuildContext context,
     PosLocalStore store,
     CustomerData customer,
-  ) async {
+  ) =>
+      _showDebitLedgerSheet(context, store, customer, isCharge: false);
+
+  /// Records a standalone customer debit without a POS sale.
+  static Future<void> showRecordDebitSheet(
+    BuildContext context,
+    PosLocalStore store,
+    CustomerData customer,
+  ) =>
+      _showDebitLedgerSheet(context, store, customer, isCharge: true);
+
+  static Future<void> _showDebitLedgerSheet(
+    BuildContext context,
+    PosLocalStore store,
+    CustomerData customer, {
+    required bool isCharge,
+  }) async {
     final sw = store.languageCode == 'sw';
     final currency = store.profile.currency;
     final balance = customer.debitBalance;
     final amtCtrl = TextEditingController(
-      text: balance.toStringAsFixed(0),
+      text: isCharge ? '' : balance.toStringAsFixed(0),
     );
+    final paidUpfrontCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     String method = 'Cash';
 
@@ -42,138 +59,266 @@ class SquareCustomersScreen extends StatefulWidget {
       isScrollControlled: true,
       backgroundColor: SqColors.surface,
       builder: (sheetCtx) => SqSheetScope(
-        disposables: [amtCtrl, noteCtrl],
+        disposables: [amtCtrl, paidUpfrontCtrl, noteCtrl],
         builder: (sheetCtx) => StatefulBuilder(
-        builder: (sheetCtx, setSheet) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.85,
-            ),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SqModalHeader(
-                    title:
-                        sw ? 'Pokea malipo ya deni' : 'Collect credit payment',
-                    subtitle: customer.name,
-                    actionLabel: sw ? 'Hifadhi' : 'Record',
-                    onAction: () => Navigator.of(sheetCtx).pop(true),
-                  ),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${sw ? 'Salio la deni' : 'Balance owed'}: ${formatMoney(balance, currency)}',
-                            style: SqText.rowAmount
-                                .copyWith(color: SqColors.negativeFg),
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final pct in const [25, 50, 100])
-                                SqFilterChip(
-                                  label: pct == 100
-                                      ? (sw ? 'Yote (100%)' : 'Full')
-                                      : '$pct%',
-                                  selected: false,
-                                  onTap: () {
-                                    final v =
-                                        ((balance * pct / 100) * 100).round() /
-                                            100;
-                                    setSheet(() {
-                                      amtCtrl.text = v.toStringAsFixed(0);
-                                    });
-                                  },
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: amtCtrl,
-                            autofocus: true,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            style: SqText.rowAmount,
-                            decoration: InputDecoration(
-                              labelText: sw
-                                  ? 'Kiasi kilicholipwa'
-                                  : 'Amount received',
-                              prefixText: '$currency ',
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            sw ? 'NJIA YA MALIPO' : 'PAYMENT METHOD',
-                            style: SqText.sectionLabel,
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final m in const [
-                                'Cash',
-                                'Mobile Money',
-                                'Bank',
-                              ])
-                                SqFilterChip(
-                                  label: m,
-                                  selected: method == m,
-                                  onTap: () => setSheet(() => method = m),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: noteCtrl,
-                            decoration: InputDecoration(
-                              labelText:
-                                  sw ? 'Maelezo (hiari)' : 'Note (optional)',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+          builder: (sheetCtx, setSheet) {
+            final currentAmt =
+                double.tryParse(amtCtrl.text.trim().replaceAll(',', '')) ?? 0;
+            final currentPaid = (double.tryParse(
+                        paidUpfrontCtrl.text.trim().replaceAll(',', '')) ??
+                    0)
+                .clamp(0.0, currentAmt > 0 ? currentAmt : 0.0)
+                .toDouble();
+            final netCredit =
+                ((currentAmt - currentPaid).clamp(0.0, currentAmt) * 100)
+                        .round() /
+                    100;
+            final halfAmt = currentAmt > 0
+                ? ((currentAmt / 2) * 100).round() / 100
+                : 0.0;
+
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
               ),
-            ),
-          ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.85,
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SqModalHeader(
+                        title: isCharge
+                            ? (sw ? 'Rekodi deni' : 'Add debit')
+                            : (sw
+                                ? 'Pokea malipo ya deni'
+                                : 'Collect credit payment'),
+                        subtitle: customer.name,
+                        actionLabel: sw ? 'Hifadhi' : 'Record',
+                        onAction: () => Navigator.of(sheetCtx).pop(true),
+                      ),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${sw ? 'Salio la sasa' : 'Current balance'}: ${formatMoney(balance, currency)}',
+                                style: SqText.rowAmount.copyWith(
+                                  color: balance > 0
+                                      ? SqColors.negativeFg
+                                      : SqColors.inkMuted,
+                                ),
+                              ),
+                              if (!isCharge) ...[
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final pct in const [25, 50, 100])
+                                      SqFilterChip(
+                                        label: pct == 100
+                                            ? (sw ? 'Yote (100%)' : 'Full')
+                                            : '$pct%',
+                                        selected: false,
+                                        onTap: () {
+                                          final v =
+                                              ((balance * pct / 100) * 100)
+                                                      .round() /
+                                                  100;
+                                          setSheet(() {
+                                            amtCtrl.text = v.toStringAsFixed(0);
+                                          });
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: amtCtrl,
+                                autofocus: true,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                                style: SqText.rowAmount,
+                                decoration: InputDecoration(
+                                  labelText: isCharge
+                                      ? (sw ? 'Kiasi cha deni' : 'Debit amount')
+                                      : (sw
+                                          ? 'Kiasi kilicholipwa'
+                                          : 'Amount received'),
+                                  prefixText: '$currency ',
+                                ),
+                                onChanged: isCharge
+                                    ? (_) => setSheet(() {})
+                                    : null,
+                              ),
+                              if (isCharge) ...[
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: paidUpfrontCtrl,
+                                        keyboardType: const TextInputType
+                                            .numberWithOptions(
+                                          decimal: true,
+                                        ),
+                                        decoration: InputDecoration(
+                                          labelText: sw
+                                              ? 'Imelipwa sasa (hiari)'
+                                              : 'Paid now (optional)',
+                                          prefixText: '$currency ',
+                                        ),
+                                        onChanged: (_) => setSheet(() {}),
+                                      ),
+                                    ),
+                                    if (halfAmt > 0) ...[
+                                      const SizedBox(width: 8),
+                                      SqFilterChip(
+                                        label:
+                                            sw ? 'Nusu (50%)' : 'Half (50%)',
+                                        selected: (currentPaid - halfAmt).abs() <
+                                            0.01,
+                                        onTap: () => setSheet(() {
+                                          paidUpfrontCtrl.text =
+                                              halfAmt.toStringAsFixed(0);
+                                        }),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                if (currentPaid > 0 && currentAmt > 0) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    sw
+                                        ? 'Deni linalorekodiwa: ${formatMoney(netCredit, currency)}'
+                                        : 'Remaining on credit: ${formatMoney(netCredit, currency)}',
+                                    style: SqText.rowSubtitle.copyWith(
+                                      color: SqColors.negativeFg,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                              if (!isCharge) ...[
+                                const SizedBox(height: 14),
+                                Text(
+                                  sw ? 'NJIA YA MALIPO' : 'PAYMENT METHOD',
+                                  style: SqText.sectionLabel,
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    for (final m in const [
+                                      'Cash',
+                                      'Mobile Money',
+                                      'Bank',
+                                    ])
+                                      SqFilterChip(
+                                        label: m,
+                                        selected: method == m,
+                                        onTap: () => setSheet(() => method = m),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: noteCtrl,
+                                decoration: InputDecoration(
+                                  labelText: isCharge
+                                      ? (sw
+                                          ? 'Maelezo / Sababu (hiari)'
+                                          : 'Note / reason (optional)')
+                                      : (sw
+                                          ? 'Maelezo (hiari)'
+                                          : 'Note (optional)'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
-      ),
       ),
     );
     final amt =
         double.tryParse(amtCtrl.text.trim().replaceAll(',', '')) ?? 0;
+    final rawPaidUpfront =
+        double.tryParse(paidUpfrontCtrl.text.trim().replaceAll(',', '')) ?? 0;
+    final paidUpfront = rawPaidUpfront.clamp(0.0, amt > 0 ? amt : 0.0).toDouble();
     final rawNote = noteCtrl.text.trim();
 
     if (ok == true && amt > 0 && context.mounted) {
-      final combinedNote = rawNote.isEmpty ? method : '$method · $rawNote';
-      await store.recordDebtPayment(
-        customerId: customer.id,
-        amount: amt,
-        note: combinedNote,
-        recordedBy: store.currentUser?.name ?? store.profile.ownerName,
-      );
-      if (context.mounted) {
-        showSqToast(
-          context,
-          sw
-              ? 'Malipo ya ${customer.name} yamerekodiwa'
-              : 'Recorded payment for ${customer.name}',
+      final actor = store.currentUser?.name ?? store.profile.ownerName;
+      if (isCharge) {
+        final remainingCredit = ((amt - paidUpfront) * 100).round() / 100;
+        if (remainingCredit <= 0.005) {
+          showSqToast(
+            context,
+            sw
+                ? 'Kiasi chote kimelipwa — hakuna deni lililobaki'
+                : 'Full amount paid — no remaining credit',
+          );
+          return;
+        }
+        await store.recordDebtCharge(
+          customerId: customer.id,
+          amount: amt,
+          note: rawNote,
+          recordedBy: actor,
         );
+        if (paidUpfront > 0.005) {
+          await store.recordDebtPayment(
+            customerId: customer.id,
+            amount: paidUpfront,
+            note: rawNote.isEmpty
+                ? (sw ? 'Malipo ya awali' : 'Upfront payment')
+                : '${sw ? 'Awali' : 'Upfront'} · $rawNote',
+            recordedBy: actor,
+          );
+        }
+        if (context.mounted) {
+          showSqToast(
+            context,
+            sw
+                ? 'Deni la ${customer.name} limerekodiwa'
+                : 'Recorded debit for ${customer.name}',
+          );
+        }
+      } else {
+        final combinedNote = rawNote.isEmpty ? method : '$method · $rawNote';
+        await store.recordDebtPayment(
+          customerId: customer.id,
+          amount: amt,
+          note: combinedNote,
+          recordedBy: actor,
+        );
+        if (context.mounted) {
+          showSqToast(
+            context,
+            sw
+                ? 'Malipo ya ${customer.name} yamerekodiwa'
+                : 'Recorded payment for ${customer.name}',
+          );
+        }
       }
     }
   }

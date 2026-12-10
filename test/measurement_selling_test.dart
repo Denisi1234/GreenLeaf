@@ -361,4 +361,196 @@ void main() {
     expect(testStore.cartQuantityForProduct(sukari), closeTo(0.25, 0.0001));
     expect(tester.takeException(), isNull);
   });
+
+  test('value-pool amount mode, pack pricing, and expiry tracking round-trip',
+      () async {
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final inTenDays = DateTime(now.year, now.month, now.day + 10);
+
+    // 1. Mafuta ya ndoo: bought 25,000, expected sales 32,000 (costRatio = 0.78125)
+    await store.addProduct(
+      InventoryProductItem(
+        code: 'OIL01',
+        name: 'Mafuta ya Kupima',
+        category: 'Cooking',
+        purchasePrice: 25000,
+        sellingPrice: 32000,
+        stockCount: 32000,
+        stockState: InventoryStockState.inStock,
+        artType: ProductArtType.aquafina,
+        unit: 'TSh',
+        sellingMode: ProductSellingMode.amount,
+        costRatio: 25000 / 32000,
+        trackStock: true,
+        amountPresets: const [200, 300, 500, 1000],
+        expiryDate: inTenDays,
+        expiryAlertDays: 14,
+      ),
+    );
+
+    // 2. Pipi: uncounted open stock, no cost ratio set
+    await store.addProduct(
+      const InventoryProductItem(
+        code: 'PIPI01',
+        name: 'Pipi',
+        category: 'Sweets',
+        purchasePrice: 3000,
+        sellingPrice: 0,
+        stockCount: 0,
+        stockState: InventoryStockState.inStock,
+        artType: ProductArtType.coke,
+        unit: 'TSh',
+        sellingMode: ProductSellingMode.amount,
+        trackStock: false,
+        amountPresets: [50, 100, 200],
+      ),
+    );
+
+    // 3. Kibiriti: single 200, pack of 10 = 1,800, expired yesterday
+    await store.addProduct(
+      InventoryProductItem(
+        code: 'KIB01',
+        name: 'Kibiriti',
+        category: 'General',
+        purchasePrice: 150,
+        sellingPrice: 200,
+        stockCount: 20,
+        stockState: InventoryStockState.inStock,
+        artType: ProductArtType.coke,
+        unit: 'Pcs',
+        packName: 'Pakiti',
+        packSize: 10,
+        packPrice: 1800,
+        expiryDate: yesterday,
+      ),
+    );
+
+    // Verify SQLite persistence
+    final loaded = await database.loadInventory(store.activeStoreId);
+    final oilInv = loaded.firstWhere((i) => i.code == 'OIL01');
+    final kibInv = loaded.firstWhere((i) => i.code == 'KIB01');
+    expect(oilInv.isAmountOnly, isTrue);
+    expect(oilInv.effectiveCostRatio, closeTo(0.78125, 0.00001));
+    expect(oilInv.inventoryCostValue, closeTo(25000, 0.01));
+    expect(oilInv.isExpiringSoon, isTrue);
+    expect(kibInv.packPrice, 1800);
+    expect(kibInv.isExpired, isTrue);
+    expect(store.expiredProducts.map((e) => e.code), contains('KIB01'));
+    expect(store.expiringSoonProducts.map((e) => e.code), contains('OIL01'));
+
+    // Sell Mafuta ya 200 + Mafuta ya 300 + Pipi za 100 + 1 Pakiti Kibiriti (1,800)
+    final oilProd = store.products.firstWhere((p) => p.code == 'OIL01');
+    final pipiProd = store.products.firstWhere((p) => p.code == 'PIPI01');
+    final kibProd = store.products.firstWhere((p) => p.code == 'KIB01');
+
+    expect(store.addToCartQuantity(oilProd, 1, customPrice: 200), isTrue);
+    expect(store.addToCartQuantity(oilProd, 1, customPrice: 300), isTrue);
+    expect(store.addToCartQuantity(pipiProd, 1, customPrice: 100), isTrue);
+    expect(
+      store.addToCartQuantity(
+        kibProd,
+        kibProd.packSize!,
+        customPrice: kibProd.effectivePackUnitPrice,
+      ),
+      isTrue,
+    );
+
+    final order = await store.completeCashSale(
+      items: [
+        OrderLineItem(product: oilProd, quantity: 1, customPrice: 200),
+        OrderLineItem(product: oilProd, quantity: 1, customPrice: 300),
+        OrderLineItem(product: pipiProd, quantity: 1, customPrice: 100),
+        OrderLineItem(
+          product: kibProd,
+          quantity: 10,
+          customPrice: kibProd.effectivePackUnitPrice,
+        ),
+      ],
+      cashTendered: 2400,
+      cashierName: 'Owner',
+      registerName: 'Till 1',
+    );
+
+    expect(order.total, closeTo(2400, 0.01));
+    final oilAfter = store.inventory.firstWhere((i) => i.code == 'OIL01');
+    expect(oilAfter.stockCount, closeTo(31500, 0.01));
+    expect(oilAfter.inventoryCostValue, closeTo(24609.375, 0.01));
+
+    final oilLine200 = order.lines.firstWhere(
+      (l) => l.itemCode == 'OIL01' && l.unitPriceValue == 200,
+    );
+    expect(oilLine200.unitCost, closeTo(156.25, 0.01));
+    final pipiLine = order.lines.firstWhere((l) => l.itemCode == 'PIPI01');
+    expect(pipiLine.unitCost, isNull);
+    final kibAfter = store.inventory.firstWhere((i) => i.code == 'KIB01');
+    expect(kibAfter.stockCount, closeTo(10, 0.001));
+
+    // Voiding restores 500 back to OIL01 pool and 10 Pcs back to KIB01
+    await store.voidOrder(order.id, restock: true);
+    expect(
+      store.inventory.firstWhere((i) => i.code == 'OIL01').stockCount,
+      closeTo(32000, 0.01),
+    );
+    expect(
+      store.inventory.firstWhere((i) => i.code == 'KIB01').stockCount,
+      closeTo(20, 0.001),
+    );
+  });
+
+  testWidgets('SquareCheckoutScreen opens SquareAmountSaleSheet for amount items',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final testDb = MemoryPosLocalDatabase();
+    final testStore = _TestSalesStore(database: testDb);
+    addTearDown(() async {
+      testStore.dispose();
+      await testDb.close();
+    });
+
+    await testStore.addProduct(
+      const InventoryProductItem(
+        code: 'PIPI01',
+        name: 'Pipi',
+        category: 'Sweets',
+        purchasePrice: 3000,
+        sellingPrice: 5000,
+        stockCount: 5000,
+        stockState: InventoryStockState.inStock,
+        artType: ProductArtType.coke,
+        unit: 'TSh',
+        sellingMode: ProductSellingMode.amount,
+        costRatio: 0.6,
+        trackStock: true,
+        amountPresets: [50, 100, 200, 500],
+      ),
+    );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<PosLocalStore>.value(
+        value: testStore,
+        child: MaterialApp(
+          theme: buildSquareTheme(),
+          home: const SquareCheckoutScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Library'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Pipi'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SquareAmountSaleSheet), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(SqFilterChip, 'TSh 200'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SquareAmountSaleSheet), findsNothing);
+    expect(testStore.cartTotal, closeTo(200, 0.01));
+    expect(tester.takeException(), isNull);
+  });
 }

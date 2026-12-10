@@ -42,6 +42,22 @@ class PosHybridDatabase extends PosLocalDatabase {
 
   bool get isSyncing => _syncing;
 
+  /// Flushes any pending writes scoped to the current branch before switching
+  /// to [nextStoreId] so outbox events never leak into the wrong branch.
+  Future<void> switchStoreScope(String nextStoreId) async {
+    if (storeId == nextStoreId) return;
+    if (api.token != null && api.token!.isNotEmpty) {
+      api.activeStoreId = storeId;
+      try {
+        await syncNow(pull: false);
+      } catch (_) {}
+    }
+    storeId = nextStoreId;
+    api.activeStoreId = nextStoreId;
+    _lastKnownRevision = -1;
+    _forcePull = true;
+  }
+
   /// Lightweight real-time sync check (~200 bytes): pulls only when another
   /// device bumped the store revision, or flushes pending local writes.
   Future<bool> pollRevisionAndSync() async {
@@ -73,14 +89,33 @@ class PosHybridDatabase extends PosLocalDatabase {
     return false;
   }
 
+  static final Expando<bool> _outboxScopeChecked = Expando<bool>('outboxScope');
+
+  Future<void> _ensureOutboxStoreScope(Database db) async {
+    if (_outboxScopeChecked[db] == true) return;
+    final columns = await db.rawQuery('PRAGMA table_info(sync_outbox)');
+    if (columns.isNotEmpty) {
+      if (!columns.any((column) => column['name'] == 'store_scope')) {
+        await db.execute('ALTER TABLE sync_outbox ADD COLUMN store_scope TEXT');
+      }
+      _outboxScopeChecked[db] = true;
+    }
+  }
+
   Future<void> prepare() async {
-    if (_prepared) return;
+    if (_prepared) {
+      // Guard against hot-reload or pre-migration DBs missing store_scope.
+      final db = await database;
+      await _ensureOutboxStoreScope(db);
+      return;
+    }
     final db = await database;
     await db.execute('''
       CREATE TABLE IF NOT EXISTS sync_outbox (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         kind TEXT NOT NULL,
         resource TEXT,
+        store_scope TEXT,
         record_id TEXT,
         payload TEXT,
         attempts INTEGER NOT NULL DEFAULT 0,
@@ -97,6 +132,7 @@ class PosHybridDatabase extends PosLocalDatabase {
       'CREATE INDEX IF NOT EXISTS sync_outbox_resource '
       'ON sync_outbox (resource, kind)',
     );
+    await _ensureOutboxStoreScope(db);
     _prepared = true;
   }
 
@@ -192,8 +228,16 @@ class PosHybridDatabase extends PosLocalDatabase {
   }) async {
     await prepare();
     final db = await database;
+    if (kind == 'replace' && resource == 'cart') {
+      await db.delete(
+        'sync_outbox',
+        where: "kind = 'replace' AND resource = 'cart' AND store_scope = ? AND failed = 0",
+        whereArgs: [storeId],
+      );
+    }
     await db.insert('sync_outbox', {
       'kind': kind,
+      'store_scope': storeId,
       'resource': resource,
       'record_id': recordId,
       'payload': payload == null ? null : jsonEncode(payload),
@@ -274,7 +318,10 @@ class PosHybridDatabase extends PosLocalDatabase {
               final res = event['resource']! as String;
               final remoteRows = await api.rows(res);
               final raw = event['payload'] as String?;
-              if (raw != null) {
+              if (res == 'cart') {
+                // Refresh server version via rows('cart'), then push local cart as-is.
+                await _applyEvent(event);
+              } else if (raw != null) {
                 final localRows = (jsonDecode(raw) as List)
                     .map((row) => Map<String, Object?>.from(row as Map))
                     .toList();
@@ -300,6 +347,11 @@ class PosHybridDatabase extends PosLocalDatabase {
             } on ApiException {
               // Fall through to failure handling below.
             }
+          }
+          if ((error.status == 404 || error.status == 405) &&
+              event['resource'] == 'stores') {
+            await _deleteEvent(event['id']);
+            continue;
           }
           if (error.status >= 400 && error.status < 500) {
             await _markFailed(event['id'], error.message);
@@ -333,6 +385,21 @@ class PosHybridDatabase extends PosLocalDatabase {
     final idempotencyKey =
         'tm-${event['id']}-$kind-${recordId ?? resource ?? 'batch'}';
 
+    String? scope = event['store_scope'] as String?;
+    if (scope == null && payload is Map) scope = payload['store_id'] as String?;
+    if (scope == null && payload is List && payload.isNotEmpty && payload.first is Map) {
+      scope = (payload.first as Map)['store_id'] as String?;
+    }
+    if (scope == null && (kind == 'checkout' || kind == 'void')) {
+      final id = kind == 'checkout' ? (payload as Map)['id'] : recordId;
+      final db = await database;
+      final rows = await db.query('orders', columns: ['store_id'], where: 'id = ?', whereArgs: [id]);
+      if (rows.length != 1) {
+        throw const ApiException('Cannot identify the original store for this sale.', 409);
+      }
+      scope = rows.single['store_id'] as String;
+    }
+    await api.inStore(scope ?? storeId, () async {
     switch (kind) {
       case 'checkout':
         await api.request(
@@ -345,6 +412,7 @@ class PosHybridDatabase extends PosLocalDatabase {
         await api.request(
           'POST',
           'orders/${Uri.encodeComponent(recordId ?? '')}/void',
+          body: payload is Map ? Map<String, Object?>.from(payload) : null,
           idempotencyKey: idempotencyKey,
         );
       case 'replace':
@@ -434,6 +502,17 @@ class PosHybridDatabase extends PosLocalDatabase {
       default:
         throw StateError('Unknown sync operation: $kind');
     }
+    });
+  }
+
+  List<Map<String, Object?>> _scopePullRows(List<Map<String, Object?>> rows) {
+    return rows.where((row) {
+      final sid = (row['store_id'] as String?)?.trim() ?? '';
+      if (storeId != 'store-default') {
+        return sid == storeId;
+      }
+      return sid.isEmpty || sid == storeId;
+    }).toList();
   }
 
   Future<void> pullAll() async {
@@ -441,32 +520,53 @@ class PosHybridDatabase extends PosLocalDatabase {
 
     if (await _unresolvedCount() > 0) return;
 
-    final products = await api.rows('products');
-    if (products.isNotEmpty) {
+    // Verify server store isolation before pulling inventory or operational rows.
+    // On single-store servers (404/405 on /stores) or when a local branch is not
+    // yet registered remotely, skip pulling so Store 1's catalog cannot leak into
+    // a newly created branch.
+    try {
+      final remoteStores = await api.rows('stores');
+      if (remoteStores.isNotEmpty) {
+        await super.replaceStores(remoteStores);
+        if (storeId != 'store-default' &&
+            !remoteStores.any((s) => '${s['id']}' == storeId)) {
+          return;
+        }
+      }
+    } on ApiException catch (error) {
+      if (error.status == 404 || error.status == 405) {
+        if (storeId != 'store-default') return;
+      } else if (error.status != 403) {
+        rethrow;
+      }
+    }
+
+    final scopedProducts = _scopePullRows(await api.rows('products'));
+    if (scopedProducts.isNotEmpty) {
       await super.replaceInventory(
-        products.map(inventoryFromMap).toList(),
+        scopedProducts.map(inventoryFromMap).toList(),
         storeId,
       );
     }
 
-    final customers = await api.rows('customers');
+    final customers = _scopePullRows(await api.rows('customers'));
     if (customers.isNotEmpty) {
       await super.replaceCustomers(customers, storeId);
     }
 
     if (api.can('View Sales') || api.can('View Reports')) {
-      final remoteOrders = await api.rows('orders');
+      final remoteOrders = _scopePullRows(await api.rows('orders'));
       if (remoteOrders.isNotEmpty) {
         await _replaceOrdersLocal(remoteOrders);
       }
     }
 
     if (api.can('Manage Staff')) {
-      final remoteRoles = await api.rows('roles');
+      final remoteRoles = _scopePullRows(await api.rows('roles'));
       if (remoteRoles.isNotEmpty) {
         await super.replaceStaffRoles(remoteRoles, storeId);
       }
-      final remoteStaff = await api.rows('staff');
+      final remoteStaff = _scopePullRows(await api.rows('staff'));
       if (remoteStaff.isNotEmpty) {
         await super.replaceStaffMembers(remoteStaff, storeId);
       }
@@ -474,7 +574,7 @@ class PosHybridDatabase extends PosLocalDatabase {
 
     if (api.can('View Reports') || api.can('Manage Payments')) {
       try {
-        final remoteExpenses = await api.rows('expenses');
+        final remoteExpenses = _scopePullRows(await api.rows('expenses'));
         if (remoteExpenses.isNotEmpty) {
           await _replaceExpensesLocal(remoteExpenses);
         }
@@ -517,10 +617,8 @@ class PosHybridDatabase extends PosLocalDatabase {
     }
 
     try {
-      final debitRows = await api.rows('debit-entries');
-      if (debitRows.isNotEmpty) {
-        await super.replaceDebitEntries(debitRows, storeId);
-      }
+      final debitRows = _scopePullRows(await api.rows('debit-entries'));
+      await super.replaceDebitEntries(debitRows, storeId);
     } on ApiException catch (error) {
       if (error.status != 404 && error.status != 403) rethrow;
     }
@@ -530,7 +628,7 @@ class PosHybridDatabase extends PosLocalDatabase {
       Future<void> Function(List<Map<String, Object?>> rows) applyLocal,
     ) async {
       try {
-        final rows = await api.rows(resource);
+        final rows = _scopePullRows(await api.rows(resource));
         if (rows.isNotEmpty) {
           await applyLocal(rows);
         }
@@ -903,21 +1001,55 @@ class PosHybridDatabase extends PosLocalDatabase {
     required List<InventoryProductItem> stockUpdates,
     Map<String, Object?>? creditCustomer,
   }) async {
-    await super.saveCheckout(
+    await prepare();
+    final encodedOrder = jsonEncode(order.toCheckoutMap());
+    final createdAt = DateTime.now().toIso8601String();
+    await saveCheckoutInternal(
       order: order,
       storeId: storeId,
       stockUpdates: stockUpdates,
       creditCustomer: creditCustomer,
+      onInTransaction: (txn) async {
+        await txn.delete(
+          'sync_outbox',
+          where: "kind = 'replace' AND resource = 'cart' AND store_scope = ? AND failed = 0",
+        whereArgs: [storeId],
+        );
+        await txn.insert('sync_outbox', {
+          'kind': 'checkout',
+          'store_scope': storeId,
+          'resource': null,
+          'record_id': null,
+          'payload': encodedOrder,
+          'created_at': createdAt,
+        });
+      },
     );
-    await _enqueue(kind: 'checkout', payload: _orderToMap(order));
+    _scheduleFlush();
   }
 
-  Future<void> markOrderVoided(
-    String orderId, {
-    String status = 'Refunded',
+  @override
+  Future<void> refundCheckout({
+    required CompletedOrder order,
+    required String storeId,
+    required bool restock,
+    required String reason,
+    required List<InventoryProductItem> restoredItems,
+    String? creditCustomerId,
+    Future<void> Function(Transaction txn)? onRefund,
   }) async {
-    await super.updateOrderStatus(orderId, status);
-    await _enqueue(kind: 'void', recordId: orderId);
+    await prepare();
+    await super.refundCheckout(order: order, storeId: storeId, restock: restock,
+        reason: reason, restoredItems: restoredItems, creditCustomerId: creditCustomerId,
+        onRefund: (txn) async {
+          await txn.insert('sync_outbox', {
+            'kind': 'void', 'record_id': order.id, 'store_scope': storeId,
+            'payload': jsonEncode({'restock': restock, 'reason': reason}),
+            'created_at': DateTime.now().toIso8601String(),
+          });
+          if (onRefund != null) await onRefund(txn);
+        });
+    _scheduleFlush();
   }
 
   @override
@@ -945,7 +1077,7 @@ class PosHybridDatabase extends PosLocalDatabase {
       kind: 'put',
       resource: 'roles',
       recordId: '${role['id']}',
-      payload: role,
+      payload: {'store_id': storeId, ...role},
     );
   }
 
@@ -965,7 +1097,13 @@ class PosHybridDatabase extends PosLocalDatabase {
     String storeId,
   ) async {
     await super.replaceStaffMembers(members, storeId);
-    await _enqueue(kind: 'replace', resource: 'staff', payload: members);
+    await _enqueue(
+      kind: 'replace',
+      resource: 'staff',
+      payload: members
+          .map((m) => <String, Object?>{'store_id': storeId, ...m})
+          .toList(),
+    );
   }
 
   @override
@@ -976,13 +1114,44 @@ class PosHybridDatabase extends PosLocalDatabase {
       kind: 'put',
       resource: 'staff',
       recordId: '${member['id']}',
-      payload: member,
+      payload: row,
     );
   }
 
   @override
-  Future<void> deleteStaffMember(String id) async {
-    await super.deleteStaffMember(id);
+  Future<void> upsertStore(Map<String, Object?> store) async {
+    await super.upsertStore(store);
+    final id = (store['id'] as String? ?? '').trim();
+    if (id.isNotEmpty) {
+      await _enqueue(
+        kind: 'put',
+        resource: 'stores',
+        recordId: id,
+        payload: store,
+      );
+    }
+  }
+
+  @override
+  Future<void> deleteStore(String storeId) async {
+    if (storeId == 'store-default') return;
+    await super.deleteStore(storeId);
+    await _enqueue(
+      kind: 'delete',
+      resource: 'stores',
+      recordId: storeId,
+    );
+  }
+
+  @override
+  Future<void> cacheStaffMemberLocal(Map<String, Object?> member) async {
+    final row = <String, Object?>{'store_id': storeId, ...member};
+    await super.saveStaffMember(row);
+  }
+
+  @override
+  Future<void> deleteStaffMember(String id, [String? storeId]) async {
+    await super.deleteStaffMember(id, storeId ?? this.storeId);
     await _enqueue(kind: 'delete', resource: 'staff', recordId: id);
   }
 
@@ -998,14 +1167,14 @@ class PosHybridDatabase extends PosLocalDatabase {
         kind: 'staff-account',
         resource: 'staff',
         recordId: '${staff['id']}',
-        payload: {'staff': staff, 'password': password},
+        payload: {'staff': row, 'password': password},
       );
     } else {
       await _enqueue(
         kind: 'put',
         resource: 'staff',
         recordId: '${staff['id']}',
-        payload: staff,
+        payload: row,
       );
     }
   }
@@ -1534,36 +1703,4 @@ class PosHybridDatabase extends PosLocalDatabase {
     );
   }
 
-  Map<String, Object?> _orderToMap(CompletedOrder order) => {
-        'id': order.id,
-        'date_time': order.dateTime,
-        'date_label': order.date,
-        'time_label': order.time,
-        'total': order.total,
-        'status': order.status,
-        'cashier_name': order.cashierName,
-        'register_name': order.register,
-        'payment_method': order.paymentMethod,
-        'cash_tendered': order.cashTendered,
-        'change_due': order.changeDue,
-        'customer_name': order.customerName,
-        'discount_amount': order.discountAmount,
-        'discount_label': order.discountLabel,
-        'lines': [
-          for (final line in order.lines)
-            {
-              'item_code': line.itemCode,
-              'item_category': line.itemCategory,
-              'item_name': line.itemName,
-              'item_size': line.itemSize,
-              'quantity': line.quantity,
-              'unit_price': line.unitPrice,
-              'unit_price_value': line.unitPriceValue,
-              'unit_cost': line.unitCost,
-              'art_type': line.artType.name,
-              'image_path': line.imagePath,
-              'item_unit': line.unit,
-            },
-        ],
-      };
 }

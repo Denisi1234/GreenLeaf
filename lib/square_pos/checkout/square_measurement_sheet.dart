@@ -48,7 +48,7 @@ class SquareMeasurementSheet extends StatefulWidget {
 }
 
 class _SquareMeasurementSheetState extends State<SquareMeasurementSheet> {
-  static const List<double> _amountPresets = [500, 1000, 2000, 5000, 10000];
+  static const List<double> _amountPresets = kMeasuredAmountPresets;
 
   late final TextEditingController _qtyCtrl;
   late final TextEditingController _amountCtrl;
@@ -57,9 +57,12 @@ class _SquareMeasurementSheetState extends State<SquareMeasurementSheet> {
   @override
   void initState() {
     super.initState();
+    final hasUnlimited = !widget.product.trackStock;
     final defaultQty = widget.initialQuantity ??
-        stepForUnit(widget.product.unit, true)
-            .clamp(0.001, widget.availableStock);
+        (hasUnlimited
+            ? stepForUnit(widget.product.unit, true)
+            : stepForUnit(widget.product.unit, true)
+                .clamp(0.001, widget.availableStock));
     final initQty = roundQuantity(defaultQty);
     _qtyCtrl = TextEditingController(
       text: initQty > 0 ? formatQuantity(initQty) : '',
@@ -108,8 +111,25 @@ class _SquareMeasurementSheetState extends State<SquareMeasurementSheet> {
 
   void _confirm() {
     final qty = _qty;
-    if (qty <= 0 || qty > widget.availableStock + 0.0001) return;
+    final exceeds =
+        widget.product.trackStock && qty > widget.availableStock + 0.0001;
+    if (qty <= 0 || exceeds) return;
     Navigator.of(context).pop((quantity: qty, customPrice: _customUnitPrice));
+  }
+
+  void _selectPortion(ProductPortion portion) {
+    final unitPrice = widget.product.priceValue;
+    final qty = portion.quantity != null && portion.quantity! > 0
+        ? roundQuantity(portion.quantity!)
+        : (unitPrice > 0 ? roundQuantity(portion.price / unitPrice) : 1.0);
+    if (qty <= 0) return;
+    if (widget.product.trackStock && qty > widget.availableStock + 0.0001) {
+      return;
+    }
+    final std = qty * unitPrice;
+    final customPrice =
+        (std - portion.price).abs() < 0.5 ? null : (portion.price / qty);
+    Navigator.of(context).pop((quantity: qty, customPrice: customPrice));
   }
 
   @override
@@ -120,8 +140,10 @@ class _SquareMeasurementSheetState extends State<SquareMeasurementSheet> {
     final currency = store.profile.currency;
     final unit = widget.product.unit;
     final qty = _qty;
-    final exceeds = qty > widget.availableStock + 0.0001;
+    final exceeds =
+        widget.product.trackStock && qty > widget.availableStock + 0.0001;
     final canConfirm = qty > 0 && !exceeds;
+    final portions = widget.product.portions;
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -142,6 +164,27 @@ class _SquareMeasurementSheetState extends State<SquareMeasurementSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (portions.isNotEmpty) ...[
+                      Text(
+                        sw ? 'VIPIMO VYA HARAKA' : 'QUICK PORTIONS',
+                        style: SqText.sectionLabel,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final p in portions)
+                            SqFilterChip(
+                              label:
+                                  '${p.label} · ${formatMoney(p.price, currency)}',
+                              selected: false,
+                              onTap: () => _selectPortion(p),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     SqSegmentedControl<bool>(
                       value: _byAmount,
                       options: [
@@ -175,7 +218,9 @@ class _SquareMeasurementSheetState extends State<SquareMeasurementSheet> {
                         spacing: 8,
                         runSpacing: 8,
                         children: [0.25, 0.5, 1.0, 2.0, 5.0]
-                            .where((q) => q <= widget.availableStock + 0.0001)
+                            .where((q) =>
+                                !widget.product.trackStock ||
+                                q <= widget.availableStock + 0.0001)
                             .map(
                               (q) => SqFilterChip(
                                 label: '${formatQuantity(q)} $unit',
@@ -255,6 +300,141 @@ class _SquareMeasurementSheetState extends State<SquareMeasurementSheet> {
                     SqPrimaryPillButton(
                       label: sw ? 'Ongeza kwenye mauzo' : 'Add to sale',
                       onPressed: canConfirm ? _confirm : null,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fast 1-tap amount sheet for loose / uncounted items (pipi, scoop oil, karanga).
+class SquareAmountSaleSheet extends StatefulWidget {
+  const SquareAmountSaleSheet({
+    super.key,
+    required this.product,
+    required this.remainingPool,
+  });
+
+  final ProductItem product;
+  final double remainingPool;
+
+  static Future<double?> show(
+    BuildContext context, {
+    required ProductItem product,
+    required double remainingPool,
+  }) {
+    return showModalBottomSheet<double>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: SqColors.surface,
+      builder: (_) => SquareAmountSaleSheet(
+        product: product,
+        remainingPool: remainingPool,
+      ),
+    );
+  }
+
+  @override
+  State<SquareAmountSaleSheet> createState() => _SquareAmountSaleSheetState();
+}
+
+class _SquareAmountSaleSheetState extends State<SquareAmountSaleSheet> {
+  final TextEditingController _amountCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    super.dispose();
+  }
+
+  double get _typedAmount =>
+      double.tryParse(_amountCtrl.text.trim().replaceAll(',', '')) ?? 0;
+
+  void _submit(double amt) {
+    if (amt <= 0) return;
+    Navigator.of(context).pop(amt);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
+    final store = context.watch<PosLocalStore>();
+    final sw = store.languageCode == 'sw';
+    final currency = store.profile.currency;
+    final presets = widget.product.amountPresets.isNotEmpty
+        ? widget.product.amountPresets
+        : kDefaultAmountPresets;
+    final subtitle = widget.product.trackStock
+        ? (widget.remainingPool > 0
+            ? '${sw ? 'Salio' : 'Est. remaining'}: ~${formatMoney(widget.remainingPool, currency)}'
+            : (sw
+                ? 'Makadirio yamefikiwa (bado unaweza kuuza)'
+                : 'Batch estimate reached (still sellable)'))
+        : (sw ? 'Uza kwa kiasi cha pesa' : 'Sell by money amount');
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SqModalHeader(
+                title: widget.product.name,
+                subtitle: subtitle,
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      sw ? 'CHAGUA HARAKA' : 'QUICK AMOUNTS',
+                      style: SqText.sectionLabel,
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final amt in presets)
+                          SqFilterChip(
+                            label: formatMoney(amt, currency),
+                            selected: false,
+                            onTap: () => _submit(amt),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _amountCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      style: SqText.pageTitle,
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) => _submit(_typedAmount),
+                      decoration: InputDecoration(
+                        labelText: sw
+                            ? 'Au weka kiasi kingine ($currency)'
+                            : 'Or enter custom amount ($currency)',
+                        prefixText: '$currency ',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    SqPrimaryPillButton(
+                      label: _typedAmount > 0
+                          ? '${sw ? 'Ongeza' : 'Add'} ${formatMoney(_typedAmount, currency)}'
+                          : (sw ? 'Ongeza kwenye mauzo' : 'Add to sale'),
+                      onPressed:
+                          _typedAmount > 0 ? () => _submit(_typedAmount) : null,
                     ),
                   ],
                 ),

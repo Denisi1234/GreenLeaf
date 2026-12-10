@@ -33,6 +33,7 @@ enum ReportData {
   supplierDetail,
   inventory,
   lowInventory,
+  expiringStock,
   profitLoss,
   balanceSheet,
   bank,
@@ -95,6 +96,7 @@ class PosReport {
   bool get isSnapshot => switch (data) {
         ReportData.inventory ||
         ReportData.lowInventory ||
+        ReportData.expiringStock ||
         ReportData.balances ||
         ReportData.stockByCategory ||
         ReportData.stockValue ||
@@ -215,6 +217,11 @@ const posReports = [
   ),
   PosReport('Low Inventory', ReportGroup.inventory, ReportData.lowInventory),
   PosReport('Inventory Summary', ReportGroup.inventory, ReportData.inventory),
+  PosReport(
+    'Expiring & Expired Stock',
+    ReportGroup.inventory,
+    ReportData.expiringStock,
+  ),
   PosReport(
     'Financial Statement (P&L)',
     ReportGroup.accounting,

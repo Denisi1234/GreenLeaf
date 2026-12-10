@@ -113,6 +113,7 @@ class _SquareReportChartCanvasState extends State<SquareReportChartCanvas> {
 
   @override
   Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
     final chartCol = widget.table.chartColumn ??
         widget.table.columns.lastIndexWhere((c) => c.money);
     final safeCol = (chartCol >= 0 && chartCol < widget.table.columns.length)

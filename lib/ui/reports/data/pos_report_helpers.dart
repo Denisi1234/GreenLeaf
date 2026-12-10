@@ -344,12 +344,49 @@ ReportTable _inventoryRows(Iterable<InventoryProductItem> items) {
           item.code,
           item.name,
           item.category,
-          item.stockCount,
+          item.isAmountOnly && !item.trackStock ? 'Open' : item.stockCount,
           item.purchasePrice,
-          item.sellingPrice,
-          item.purchasePrice * item.stockCount,
+          item.isAmountOnly ? null : item.sellingPrice,
+          item.inventoryCostValue,
         ],
     ],
+  );
+}
+
+ReportTable _expiringStockRows(Iterable<InventoryProductItem> items) {
+  final tracked = items
+      .where((item) => item.hasExpiryDate)
+      .toList()
+    ..sort((a, b) => a.effectiveExpiryDate!.compareTo(b.effectiveExpiryDate!));
+  return ReportTable(
+    const [
+      ReportColumn('Code'),
+      ReportColumn('Product'),
+      ReportColumn('Category'),
+      ReportColumn('Expiry date'),
+      ReportColumn('Days left'),
+      ReportColumn('Status'),
+      ReportColumn('Cost value', money: true),
+    ],
+    [
+      for (final item in tracked)
+        [
+          item.code,
+          item.name,
+          item.category,
+          _day.format(item.effectiveExpiryDate!),
+          item.daysUntilExpiry,
+          item.isExpired
+              ? 'Expired'
+              : item.isExpiringSoon
+                  ? 'Expiring soon'
+                  : 'OK',
+          item.inventoryCostValue,
+        ],
+    ],
+    note: tracked.isEmpty
+        ? 'No items have an expiry date set yet.'
+        : 'Items sorted by earliest expiry date first.',
   );
 }
 
@@ -375,9 +412,13 @@ ReportTable _stockSummary(
           entry.key,
           entry.value.length,
           roundQuantity(
-              entry.value.fold<double>(0, (sum, item) => sum + item.stockCount)),
-          _sum(entry.value, (item) => item.purchasePrice * item.stockCount),
-          _sum(entry.value, (item) => item.sellingPrice * item.stockCount),
+            entry.value.fold<double>(
+              0,
+              (sum, item) => sum + (item.isAmountOnly ? 0 : item.stockCount),
+            ),
+          ),
+          _sum(entry.value, (item) => item.inventoryCostValue),
+          _sum(entry.value, (item) => item.inventoryRetailValue),
         ],
     ],
   );

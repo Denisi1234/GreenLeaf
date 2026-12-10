@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../service/pos_local_store.dart';
-import '../../ui/widgets/capability_provider.dart';
+import '../core/square_core.dart';
 import '../shell/square_app_shell.dart';
 import 'square_auth_flows.dart';
 import 'square_login_screen.dart';
@@ -28,6 +28,7 @@ class _SquareAuthGateState extends State<SquareAuthGate> {
 
   @override
   Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
     final auth = context.select<
         PosLocalStore,
         ({
@@ -41,7 +42,6 @@ class _SquareAuthGateState extends State<SquareAuthGate> {
         languageCode: s.languageCode,
       ),
     );
-    final store = context.read<PosLocalStore>();
 
     if (_wasLoggedIn && !auth.isLoggedIn) {
       _inSetupWizard = false;
@@ -116,9 +116,6 @@ class _SquareAuthGateState extends State<SquareAuthGate> {
       );
     }
 
-    return CapabilityProvider(
-      capabilities: store.activeCapabilities,
-      child: const SquareAppShell(),
-    );
+    return const SquareAppShell();
   }
 }

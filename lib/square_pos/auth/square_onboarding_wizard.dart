@@ -13,7 +13,7 @@ import '../receipt/square_receipt_preview_screen.dart';
 /// Authentic 4-step Square Point of Sale Mobile Onboarding Wizard:
 /// Step 1: Create your account (Owner setup or Cloud OTP registration)
 /// Step 2: Tell us about your business (Store name, location, phone, TIN)
-/// Step 3: Choose your POS mode & defaults (Retail / Quick Service / Standard / Wholesale + VAT & Shift)
+/// Step 3: Configure retail register defaults (VAT & Cash drawer shift)
 /// Step 4: Set up your register (Add first item, Pair Bluetooth printer, Open starting cash drawer)
 class SquareOnboardingWizard extends StatefulWidget {
   const SquareOnboardingWizard({
@@ -30,8 +30,6 @@ class SquareOnboardingWizard extends StatefulWidget {
   @override
   State<SquareOnboardingWizard> createState() => _SquareOnboardingWizardState();
 }
-
-enum _SquarePosMode { retail, quickService, standard, wholesale }
 
 class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
   static const int _totalSteps = 4;
@@ -56,8 +54,7 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
   final _bizPhoneCtrl = TextEditingController();
   final _bizTinCtrl = TextEditingController();
 
-  // Step 3 — POS Mode & Store Defaults
-  _SquarePosMode _mode = _SquarePosMode.retail;
+  // Step 3 — Retail Store Defaults
   bool _enableVat = false;
   bool _requireShift = false;
 
@@ -329,7 +326,7 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
     }
   }
 
-  // ── STEP 3: Choose Your POS Mode ─────────────────────────────────────────
+  // ── STEP 3: Retail Register Defaults ─────────────────────────────────────
   Future<void> _submitMode() async {
     if (_busy) return;
     final store = context.read<PosLocalStore>();
@@ -349,20 +346,10 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
               : store.taxSettings.ratePercent,
         ),
       );
-      final checkoutMode = switch (_mode) {
-        _SquarePosMode.quickService => 'favorites',
-        _SquarePosMode.retail ||
-        _SquarePosMode.wholesale ||
-        _SquarePosMode.standard =>
-          'library',
-      };
       await store.setStorePreferences(
         store.storePreferences.copyWith(
           requireOpenShiftForSales: _requireShift,
-          defaultCheckoutMode: checkoutMode,
-          enableAdvancedAccounting: _mode == _SquarePosMode.wholesale
-              ? true
-              : store.storePreferences.enableAdvancedAccounting,
+          defaultCheckoutMode: 'library',
         ),
       );
       if (!mounted) return;
@@ -512,6 +499,7 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
                 children: [
                   SqCircleButton(
                     icon: SqIcons.back,
+                    tooltip: sw ? 'Rudi' : 'Back',
                     onTap: _busy ? null : _goBack,
                   ),
                   const SizedBox(width: 14),
@@ -634,7 +622,12 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
   Widget _buildAccountStep(bool sw) {
     if (_awaitingOtp) {
       return ListView(
-        padding: const EdgeInsets.fromLTRB(20, 22, 20, 28),
+        padding: const EdgeInsets.fromLTRB(
+          SqSpace.xl,
+          SqSpace.xl,
+          SqSpace.xl,
+          SqSpace.xxxl,
+        ),
         children: [
           Text(
             sw ? 'Thibitisha namba yako' : 'Verify your phone',
@@ -645,10 +638,10 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
             '${sw ? 'Tarakimu 6 zimetumwa kwa' : 'Enter the 6-digit code sent to'} ${_phoneCtrl.text.trim()}',
             style: SqText.rowSubtitle.copyWith(fontSize: 14.5),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: SqSpace.xl),
           if (_error != null) ...[
             _ErrorBanner(message: _error!),
-            const SizedBox(height: 14),
+            const SizedBox(height: SqSpace.lg),
           ],
           TextField(
             key: const ValueKey('wizard-otp'),
@@ -691,7 +684,12 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
         _passwordCtrl.text.isNotEmpty && _passwordCtrl.text == _confirmCtrl.text;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 22, 20, 28),
+      padding: const EdgeInsets.fromLTRB(
+        SqSpace.xl,
+        SqSpace.xl,
+        SqSpace.xl,
+        SqSpace.xxxl,
+      ),
       children: [
         Text(
           sw ? 'Fungua akaunti yako' : 'Create your account',
@@ -704,10 +702,10 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
               : 'Enter your details to start taking sales and tracking your store.',
           style: SqText.rowSubtitle.copyWith(fontSize: 14.5, height: 1.4),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: SqSpace.xl),
         if (_error != null) ...[
           _ErrorBanner(message: _error!),
-          const SizedBox(height: 14),
+          const SizedBox(height: SqSpace.lg),
         ],
         TextField(
           controller: _nameCtrl,
@@ -741,6 +739,9 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
           decoration: InputDecoration(
             labelText: sw ? 'Nenosiri' : 'Password',
             suffixIcon: IconButton(
+              tooltip: _obscurePass
+                  ? (sw ? 'Onyesha nenosiri' : 'Show password')
+                  : (sw ? 'Ficha nenosiri' : 'Hide password'),
               onPressed: () => setState(() => _obscurePass = !_obscurePass),
               icon: Icon(
                 _obscurePass
@@ -766,7 +767,7 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
             labelText: sw ? 'Thibitisha nenosiri' : 'Confirm password',
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: SqSpace.lg),
         _CheckRule(
           met: hasLen,
           text: sw ? 'Herufi 6 au zaidi' : 'At least 6 characters',
@@ -776,7 +777,7 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
           met: matches,
           text: sw ? 'Manenosiri yanafanana' : 'Passwords match',
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: SqSpace.lg),
         Text(
           sw
               ? 'Kwa kuendelea unakubali Masharti ya Matumizi na Sera ya Faragha.'
@@ -789,7 +790,12 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
 
   Widget _buildBusinessStep(bool sw) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 22, 20, 28),
+      padding: const EdgeInsets.fromLTRB(
+        SqSpace.xl,
+        SqSpace.xl,
+        SqSpace.xl,
+        SqSpace.xxxl,
+      ),
       children: [
         Text(
           sw ? 'Tuambie kuhusu biashara yako' : 'Tell us about your business',
@@ -802,10 +808,10 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
               : 'This appears on your customer receipts, statements, and sales reports.',
           style: SqText.rowSubtitle.copyWith(fontSize: 14.5, height: 1.4),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: SqSpace.xl),
         if (_error != null) ...[
           _ErrorBanner(message: _error!),
-          const SizedBox(height: 14),
+          const SizedBox(height: SqSpace.lg),
         ],
         TextField(
           controller: _bizNameCtrl,
@@ -849,51 +855,16 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
   }
 
   Widget _buildModeStep(bool sw) {
-    final modes = <({
-      _SquarePosMode id,
-      IconData icon,
-      String title,
-      String subtitle,
-    })>[
-      (
-        id: _SquarePosMode.retail,
-        icon: SqIcons.items,
-        title: sw ? 'Duka la Rejareja (Retail)' : 'Retail',
-        subtitle: sw
-            ? 'Barcode, ufuatiliaji wa stoo, na mauzo ya bidhaa nyingi.'
-            : 'Barcode scanning, stock tracking, and quick item lookup.',
-      ),
-      (
-        id: _SquarePosMode.quickService,
-        icon: Icons.local_cafe_outlined,
-        title: sw ? 'Huduma ya Haraka / Chakula' : 'Quick Service',
-        subtitle: sw
-            ? 'Vigae vya haraka, vikapu vilivyohifadhiwa na malipo ya papo hapo.'
-            : 'Fast counter checkout, favorites grid, and saved baskets.',
-      ),
-      (
-        id: _SquarePosMode.standard,
-        icon: SqIcons.checkout,
-        title: sw ? 'Kawaida (Standard POS)' : 'Standard POS',
-        subtitle: sw
-            ? 'Kikokotoo cha kiasi maalum na katalogi rahisi kwa biashara yoyote.'
-            : 'Classic keypad custom amounts and simple catalog for any seller.',
-      ),
-      (
-        id: _SquarePosMode.wholesale,
-        icon: SqIcons.customers,
-        title: sw ? 'Jumla na Mikopo' : 'Wholesale & Credit',
-        subtitle: sw
-            ? 'Vipimo vya jumla, daftari la madeni ya wateja na uhasibu wa kina.'
-            : 'Bulk units, customer credit ledgers, suppliers, and accounting.',
-      ),
-    ];
-
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+      padding: const EdgeInsets.fromLTRB(
+        SqSpace.xl,
+        SqSpace.xl,
+        SqSpace.xl,
+        SqSpace.xxxl,
+      ),
       children: [
         Text(
-          sw ? 'Chagua aina ya biashara' : 'Choose your POS mode',
+          sw ? 'Mipangilio ya duka la rejareja' : 'Retail register defaults',
           style: SqText.pageTitle.copyWith(fontSize: 26),
         ),
         const SizedBox(height: 6),
@@ -903,19 +874,7 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
               : 'You can adjust these settings anytime.',
           style: SqText.rowSubtitle.copyWith(fontSize: 14.5, height: 1.4),
         ),
-        const SizedBox(height: 18),
-        for (final m in modes) ...[
-          _ModeSelectCard(
-            icon: m.icon,
-            title: m.title,
-            subtitle: m.subtitle,
-            selected: _mode == m.id,
-            onTap: () => setState(() => _mode = m.id),
-          ),
-          const SizedBox(height: 10),
-        ],
-        const SizedBox(height: 10),
-        Divider(height: 1, thickness: 1, color: SqColors.divider),
+        const SizedBox(height: SqSpace.xl),
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
           title: Text(
@@ -959,7 +918,12 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
     final hasShift = store.openShift != null;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+      padding: const EdgeInsets.fromLTRB(
+        SqSpace.xl,
+        SqSpace.xl,
+        SqSpace.xl,
+        SqSpace.xxxl,
+      ),
       children: [
         Text(
           sw ? 'Andaa kasha lako' : 'Set up your register',
@@ -972,7 +936,7 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
               : 'Add your first item or printer now, or start selling right away.',
           style: SqText.rowSubtitle.copyWith(fontSize: 14.5, height: 1.4),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: SqSpace.xl),
         _SetupActionCard(
           icon: SqIcons.items,
           title: sw ? 'Ongeza bidhaa ya kwanza' : 'Add your first item',
@@ -1013,89 +977,6 @@ class _SquareOnboardingWizardState extends State<SquareOnboardingWizard> {
           onTap: hasShift ? null : _openCashDrawer,
         ),
       ],
-    );
-  }
-}
-
-class _ModeSelectCard extends StatelessWidget {
-  const _ModeSelectCard({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: SqColors.canvas,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(SqRadius.lg),
-        side: BorderSide(
-          color: selected ? SqColors.primary : SqColors.border,
-          width: selected ? 2 : 1,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: selected ? SqColors.primary : SqColors.controlFill,
-                  borderRadius: BorderRadius.circular(SqRadius.md),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  icon,
-                  size: 20,
-                  color: selected ? SqColors.onPrimary : SqColors.ink,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: SqText.rowTitle.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      style: SqText.rowSubtitle.copyWith(height: 1.35),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              Icon(
-                selected
-                    ? Icons.check_circle_rounded
-                    : Icons.radio_button_unchecked_rounded,
-                size: 22,
-                color: selected ? SqColors.primary : SqColors.borderStrong,
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

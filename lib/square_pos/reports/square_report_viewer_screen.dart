@@ -642,13 +642,8 @@ class _SquareReportViewerScreenState extends State<SquareReportViewerScreen> {
               ),
             )
           else if (_loadingStores)
-            Expanded(
-              child: Center(
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: SqColors.ink,
-                ),
-              ),
+            const Expanded(
+              child: SqReportTableSkeleton(),
             )
           else if (_storeError != null)
             Expanded(

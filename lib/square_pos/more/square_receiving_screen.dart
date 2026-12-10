@@ -91,37 +91,18 @@ class SquareReceivingHistoryScreen extends StatefulWidget {
                           label: sw ? 'Futa rekodi' : 'Delete record',
                           destructive: true,
                           onPressed: () async {
-                            final confirmed = await showDialog<bool>(
-                              context: sheetCtx,
-                              builder: (dCtx) => AlertDialog(
-                                title: Text(
-                                  sw ? 'Futa rekodi ya mzigo?' : 'Delete delivery?',
-                                ),
-                                content: Text(
-                                  sw
-                                      ? 'Rekodi itaondolewa. Kumbuka stoo iliyokwisha kuongezwa haitapunguzwa moja kwa moja.'
-                                      : 'This removes the delivery record. Stock quantities previously added will not be automatically reversed.',
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.of(dCtx).pop(false),
-                                    child: Text(sw ? 'Ghairi' : 'Cancel'),
-                                  ),
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.of(dCtx).pop(true),
-                                    child: Text(
-                                      sw ? 'Futa' : 'Delete',
-                                      style: TextStyle(
-                                        color: SqColors.negativeFg,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            final confirmed = await showSqConfirmSheet(
+                              sheetCtx,
+                              title: sw
+                                  ? 'Futa rekodi ya mzigo?'
+                                  : 'Delete delivery?',
+                              message: sw
+                                  ? 'Rekodi itaondolewa. Kumbuka stoo iliyokwisha kuongezwa haitapunguzwa moja kwa moja.'
+                                  : 'This removes the delivery record. Stock quantities previously added will not be automatically reversed.',
+                              cancelLabel: sw ? 'Ghairi' : 'Cancel',
+                              confirmLabel: sw ? 'Futa' : 'Delete',
                             );
-                            if (confirmed != true) return;
+                            if (!confirmed) return;
                             if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
                             await store.deleteReceiving(rec.id!);
                             if (context.mounted) {
@@ -416,6 +397,8 @@ class _SquareNewReceivingScreenState extends State<SquareNewReceivingScreen> {
     final sellCtrl = TextEditingController();
     String pickerQuery = '';
     InventoryProductItem? matchedItem;
+    bool costIsTotal = false;
+    DateTime? expiryDate;
 
     void fillFromItem(InventoryProductItem item) {
       matchedItem = item;
@@ -426,6 +409,7 @@ class _SquareNewReceivingScreenState extends State<SquareNewReceivingScreen> {
       if (item.sellingPrice > 0) {
         sellCtrl.text = item.sellingPrice.toStringAsFixed(0);
       }
+      expiryDate = item.effectiveExpiryDate;
     }
 
     final line = await showModalBottomSheet<ReceivingLine>(
@@ -467,19 +451,23 @@ class _SquareNewReceivingScreenState extends State<SquareNewReceivingScreen> {
                         final qty = double.tryParse(
                                 qtyCtrl.text.trim().replaceAll(',', '')) ??
                             0;
-                        final cost = double.tryParse(
+                        final rawCost = double.tryParse(
                                 costCtrl.text.trim().replaceAll(',', '')) ??
                             0;
+                        final unitCost = (costIsTotal && qty > 0)
+                            ? (rawCost / qty)
+                            : rawCost;
                         final sell = double.tryParse(
                                 sellCtrl.text.trim().replaceAll(',', '')) ??
                             0;
-                        if (name.isEmpty || qty <= 0 || cost < 0) return;
+                        if (name.isEmpty || qty <= 0 || unitCost < 0) return;
                         Navigator.of(sheetCtx).pop(
                           ReceivingLine(
                             productName: name,
                             quantity: qty,
-                            unitCost: cost,
+                            unitCost: unitCost,
                             sellingPrice: sell,
+                            expiryDate: expiryDate,
                           ),
                         );
                       },
@@ -595,13 +583,18 @@ class _SquareNewReceivingScreenState extends State<SquareNewReceivingScreen> {
                                 Expanded(
                                   child: TextField(
                                     controller: qtyCtrl,
+                                    onChanged: (_) => setSheet(() {}),
                                     keyboardType:
                                         const TextInputType.numberWithOptions(
                                       decimal: true,
                                     ),
                                     style: SqText.rowAmount,
                                     decoration: InputDecoration(
-                                      labelText: sw ? 'Idadi *' : 'Quantity *',
+                                      labelText: matchedItem?.isAmountOnly == true
+                                          ? (sw
+                                              ? 'Idadi ya ndoo/kopo *'
+                                              : 'Batches / buckets *')
+                                          : (sw ? 'Idadi *' : 'Quantity *'),
                                     ),
                                   ),
                                 ),
@@ -609,16 +602,41 @@ class _SquareNewReceivingScreenState extends State<SquareNewReceivingScreen> {
                                 Expanded(
                                   child: TextField(
                                     controller: costCtrl,
+                                    onChanged: (_) => setSheet(() {}),
                                     keyboardType:
                                         const TextInputType.numberWithOptions(
                                       decimal: true,
                                     ),
                                     style: SqText.rowAmount,
                                     decoration: InputDecoration(
-                                      labelText: sw
-                                          ? 'Bei ya kununua'
-                                          : 'Unit cost ($currency)',
+                                      labelText: costIsTotal
+                                          ? (sw
+                                              ? 'Jumla ya bei ($currency)'
+                                              : 'Total batch cost ($currency)')
+                                          : matchedItem?.isAmountOnly == true
+                                              ? (sw
+                                                  ? 'Gharama ya 1 ($currency)'
+                                                  : 'Cost per batch ($currency)')
+                                              : (sw
+                                                  ? 'Bei ya kununua'
+                                                  : 'Unit cost ($currency)'),
                                     ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                SqFilterChip(
+                                  label: sw
+                                      ? 'Gharama ni jumla ya zote (÷ idadi)'
+                                      : 'Cost is total for all (÷ qty)',
+                                  selected: costIsTotal,
+                                  onTap: () => setSheet(
+                                    () => costIsTotal = !costIsTotal,
                                   ),
                                 ),
                               ],
@@ -632,11 +650,46 @@ class _SquareNewReceivingScreenState extends State<SquareNewReceivingScreen> {
                               ),
                               style: SqText.rowAmount,
                               decoration: InputDecoration(
-                                labelText: sw
-                                    ? 'Bei ya kuuza (hiari)'
-                                    : 'Selling price (optional)',
+                                labelText: matchedItem?.isAmountOnly == true
+                                    ? (sw
+                                        ? 'Makadirio ya mauzo ya 1 (hiari)'
+                                        : 'Expected sales per batch (optional)')
+                                    : (sw
+                                        ? 'Bei ya kuuza (hiari)'
+                                        : 'Selling price (optional)'),
                                 prefixText: '$currency ',
                               ),
+                            ),
+                            const SizedBox(height: 12),
+                            SqRow(
+                              minHeight: 52,
+                              showDivider: false,
+                              title: sw
+                                  ? 'Mwisho wa matumizi (hiari)'
+                                  : 'Expiry date (optional)',
+                              trailingText: expiryDate == null
+                                  ? (sw ? 'Chagua' : 'Set date')
+                                  : DateFormat('MMM d, y').format(expiryDate!),
+                              showChevron: true,
+                              onTap: () async {
+                                final now = DateTime.now();
+                                final picked = await showDatePicker(
+                                  context: sheetCtx,
+                                  initialDate: expiryDate ??
+                                      now.add(const Duration(days: 90)),
+                                  firstDate: DateTime(2020),
+                                  lastDate: DateTime(now.year + 15),
+                                );
+                                if (picked != null) {
+                                  setSheet(() {
+                                    expiryDate = DateTime(
+                                      picked.year,
+                                      picked.month,
+                                      picked.day,
+                                    );
+                                  });
+                                }
+                              },
                             ),
                           ],
                         ),

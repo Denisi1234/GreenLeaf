@@ -38,21 +38,41 @@ class RegisterCatalog extends StatelessWidget {
       final item = products[index];
       final code = item.code?.trim() ?? '';
       final inCart = store.cartQuantityForProduct(item);
+      final isAmount = item.isAmountOnly;
       final remaining = roundQuantity(
-        store.availableStockForProduct(item) - inCart,
+        store.availableStockForProduct(item) -
+            (isAmount ? store.cartAmountForProduct(item) : inCart),
       );
       final unit = item.unit.trim().isEmpty ? 'Pcs' : item.unit.trim();
-      final measured = item.allowFractional || unit.toLowerCase() != 'pcs';
+      final measured =
+          !isAmount && (item.allowFractional || unit.toLowerCase() != 'pcs');
       final money = formatMoney(item.priceValue, store.profile.currency);
-      final price = measured ? '$money/$unit' : money;
-      final available = remaining > 0;
-      final low =
-          available && remaining <= store.storePreferences.lowStockThreshold;
+      final price = isAmount
+          ? (sw ? 'Kwa pesa' : 'By amount')
+          : measured
+              ? '$money/$unit'
+              : money;
+      final available = isAmount || !item.trackStock || remaining > 0;
+      final low = !isAmount &&
+          item.trackStock &&
+          available &&
+          remaining <= store.storePreferences.lowStockThreshold;
       final isFavorite = code.isNotEmpty && favoriteCodes.contains(code);
 
       String stockLabel;
       Color stockColor = SqColors.inkMuted;
-      if (!available && inCart <= 0) {
+      if (isAmount) {
+        if (!item.trackStock) {
+          stockLabel = sw ? 'Wazi' : 'Open';
+        } else if (remaining <= 0) {
+          stockLabel = sw ? 'Salio limefikiwa' : 'Pool empty';
+          stockColor = SqColors.warningFg;
+        } else {
+          stockLabel = '~${formatMoney(remaining, store.profile.currency)}';
+        }
+      } else if (!item.trackStock) {
+        stockLabel = sw ? 'Wazi' : 'In stock';
+      } else if (!available && inCart <= 0) {
         stockLabel = sw ? 'Imeisha' : 'Out of stock';
         stockColor = SqColors.negativeFg;
       } else if (!available) {
@@ -65,11 +85,25 @@ class RegisterCatalog extends StatelessWidget {
         stockLabel = '${formatQuantity(remaining)} $unit';
       }
 
+      final expiryBadge = item.isExpired
+          ? (sw ? 'Imeisha muda!' : 'Expired!')
+          : item.isExpiringSoon
+              ? (sw
+                  ? 'Siku ${item.daysUntilExpiry} kuisha'
+                  : '${item.daysUntilExpiry}d expiry')
+              : null;
+      if (item.isExpired) {
+        stockColor = SqColors.negativeFg;
+      } else if (item.isExpiringSoon && stockColor == SqColors.inkMuted) {
+        stockColor = SqColors.warningFg;
+      }
+
       final pack = item.packSize;
       final packName = item.packName?.trim() ?? '';
       final subtitleText = [
         stockLabel,
-        if (available && pack != null && pack > 1)
+        if (expiryBadge != null) expiryBadge,
+        if (!isAmount && available && pack != null && pack > 1)
           '${packName.isEmpty ? (sw ? 'Pakiti' : 'Pack') : packName} (${formatQuantity(pack)})',
       ].join(' · ');
 
@@ -240,16 +274,18 @@ class RegisterCatalog extends StatelessWidget {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.85),
+                                color: SqColors.primary.withValues(alpha: 0.88),
                                 borderRadius: BorderRadius.circular(99),
                               ),
                               child: Text(
                                 '×${formatQuantity(inCart)}',
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: SqColors.onPrimary,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  fontFeatures: [FontFeature.tabularFigures()],
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                             ),
@@ -262,14 +298,14 @@ class RegisterCatalog extends StatelessWidget {
                               width: 22,
                               height: 22,
                               decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.35),
+                                color: SqColors.primary.withValues(alpha: 0.45),
                                 shape: BoxShape.circle,
                               ),
                               alignment: Alignment.center,
-                              child: const Icon(
+                              child: Icon(
                                 Icons.star_rounded,
                                 size: 13,
-                                color: Colors.white,
+                                color: SqColors.onPrimary,
                               ),
                             ),
                           ),
@@ -305,13 +341,16 @@ class RegisterCatalog extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              if (!available || low) ...[
+                              if (!available ||
+                                  low ||
+                                  item.isExpired ||
+                                  item.isExpiringSoon) ...[
                                 const SizedBox(width: 4),
                                 Container(
                                   width: 7,
                                   height: 7,
                                   decoration: BoxDecoration(
-                                    color: !available
+                                    color: (!available || item.isExpired)
                                         ? SqColors.negativeFg
                                         : SqColors.warningDot,
                                     shape: BoxShape.circle,
@@ -369,11 +408,11 @@ class _TileColorBlock extends StatelessWidget {
       child: Center(
         child: Text(
           SqColors.monogramFor(name),
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: SqText.fontFamily,
             fontSize: 22,
             fontWeight: FontWeight.w700,
-            color: Colors.white,
+            color: color.computeLuminance() > 0.55 ? Colors.black : Colors.white,
             letterSpacing: -0.3,
           ),
         ),

@@ -265,32 +265,13 @@ class SquareSavedBasketsSheet extends StatelessWidget {
                                 color: SqColors.inkMuted,
                               ),
                               onPressed: () async {
-                                final ok = await showDialog<bool>(
-                                  context: context,
-                                  builder: (dCtx) => AlertDialog(
-                                    title: Text(
-                                      sw ? 'Futa tiketi?' : 'Delete ticket?',
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.of(dCtx).pop(false),
-                                        child: Text(sw ? 'Ghairi' : 'Cancel'),
-                                      ),
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.of(dCtx).pop(true),
-                                        child: Text(
-                                          sw ? 'Futa' : 'Delete',
-                                          style: TextStyle(
-                                            color: SqColors.negativeFg,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                final ok = await showSqConfirmSheet(
+                                  context,
+                                  title: sw ? 'Futa tiketi?' : 'Delete ticket?',
+                                  cancelLabel: sw ? 'Ghairi' : 'Cancel',
+                                  confirmLabel: sw ? 'Futa' : 'Delete',
                                 );
-                                if (ok == true && context.mounted) {
+                                if (ok && context.mounted) {
                                   store.deleteSuspendedSale(sale.id);
                                   showSqToast(
                                     context,

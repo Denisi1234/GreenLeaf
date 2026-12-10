@@ -331,6 +331,8 @@ class SquareReviewSaleSheet extends StatelessWidget {
                             final isCustom =
                                 line.product.code?.startsWith('CUSTOM-') ==
                                         true ||
+                                    line.product.isAmountOnly ||
+                                    !line.product.trackStock ||
                                     maxAvailable <= 0;
                             if (!isCustom && next > maxAvailable + 0.0001) {
                               showSqToast(
@@ -546,7 +548,10 @@ class SquareReviewSaleSheet extends StatelessWidget {
           .toDouble(),
     );
     final isCustomItem =
-        line.product.code?.startsWith('CUSTOM-') == true || maxAvailable <= 0;
+        line.product.code?.startsWith('CUSTOM-') == true ||
+            line.product.isAmountOnly ||
+            !line.product.trackStock ||
+            maxAvailable <= 0;
     final hasPack =
         line.product.packSize != null && line.product.packSize! > 1;
     final packSize = line.product.packSize ?? 1;
@@ -869,7 +874,9 @@ class _CartItemStepperRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final unit =
         line.product.unit.trim().isEmpty ? 'Pcs' : line.product.unit.trim();
-    final qtyText = formatQtyForReceipt(line.quantity, unit);
+    final qtyText = line.product.isAmountOnly
+        ? formatQuantity(line.quantity)
+        : formatQtyForReceipt(line.quantity, unit);
     final hasImg = line.product.imagePath?.trim().isNotEmpty == true;
 
     return Container(

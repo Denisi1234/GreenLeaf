@@ -9,8 +9,8 @@
 *Built for retail shops, supermarkets, pharmacies, and growing merchants — fast checkout, real-time inventory, credit ledgers, accounting, and 60+ reports in English & Kiswahili.*
 
 <p>
-  <img src="https://img.shields.io/badge/Flutter-3.35-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter 3.35" />
-  <img src="https://img.shields.io/badge/Dart-3.3+-0175C2?style=for-the-badge&logo=dart&logoColor=white" alt="Dart 3.3+" />
+  <img src="https://img.shields.io/badge/Flutter-3.41-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter 3.41" />
+  <img src="https://img.shields.io/badge/Dart-3.11+-0175C2?style=for-the-badge&logo=dart&logoColor=white" alt="Dart 3.11+" />
   <img src="https://img.shields.io/badge/SQLite-WAL%20Offline--First-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite Offline-First" />
   <img src="https://img.shields.io/badge/Backend-PHP%20%2F%20MySQL-777BB4?style=for-the-badge&logo=php&logoColor=white" alt="PHP MySQL Backend" />
   <img src="https://img.shields.io/badge/Android-com.azapos.app-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android Package" />
@@ -71,7 +71,7 @@ flowchart LR
 
 | Layer | Technology |
 | :--- | :--- |
-| **Client Framework** | Flutter `>=3.35.0 <3.36.0` · Dart `>=3.3.0 <4.0.0` |
+| **Client Framework** | Flutter `>=3.41.0 <4.0.0` · Dart `>=3.11.0 <4.0.0` |
 | **State Management** | `provider` with selective domain-scoped services |
 | **Local Persistence** | `sqflite` (SQLite WAL mode) · `AndroidKeyStore` AES-GCM token vault |
 | **Hardware & Media** | Google ML Kit Code Scanner · Bluetooth SPP ESC/POS Thermal Printing · `pdf` & `printing` |
@@ -88,6 +88,18 @@ Designed so merchants **never lose sales or inventory records**, even during pow
 - **Outbox-Protected Sync**: Pending local mutations are stored in a persistent `sync_outbox`. Cloud pulls are guarded while unresolved outbox items exist, and empty server responses never wipe local tables.
 - **Lifecycle Auto-Flush & Atomic Backups**: `WidgetsBindingObserver` automatically flushes pending writes on app pause/background and maintains an atomic local JSON snapshot (`azapos_autobackup_latest.json`).
 - **Crash-Safe Startup**: Non-critical plugins (local notifications & Android 13+ permission prompts) initialize after the first rendered frame with defensive error handling, and database boot errors surface a clean recovery screen rather than crashing.
+
+### Crash Resilience
+
+The app has five independent safety layers so a single failure cannot kill an active till:
+
+1. **`runZonedGuarded` root zone** (`lib/main.dart`) catches unawaited futures, timers, plugin callbacks and isolates.
+2. **`FlutterError.onError`** and **`PlatformDispatcher.onError`** (`lib/service/app_crash_reporter.dart`) log framework and engine errors; background errors return `true` in release so the process keeps running.
+3. **`ErrorWidget.builder`** replaces the red error screen with a monochrome recovery card in release builds.
+4. **Boot fail-safe** renders `BootFailureApp` if the widget tree cannot start, instead of a blank window.
+5. **Rotating local crash log** (`azapos_crash_log.txt`, capped at 64 KB) survives restarts and is exportable via **Settings → Data → Export diagnostic log**.
+
+`test/crash_resilience_test.dart` verifies the fallback UI, unavailable-disk writes and burst-failure bounding.
 
 ---
 
@@ -123,7 +135,7 @@ GreenLeaf/
 
 ### Prerequisites
 
-- **Flutter SDK**: `>=3.35.0 <3.36.0`
+- **Flutter SDK**: `>=3.41.0 <4.0.0`
 - **Dart SDK**: `>=3.3.0 <4.0.0`
 - **Android Toolchain**: Android SDK & JDK 17
 - **Backend (optional)**: PHP 8.x & MySQL for cloud sync
@@ -167,6 +179,54 @@ flutter build appbundle --release --flavor prod
 ```
 
 > **Distribution Tip**: Avoid sharing a single `--split-per-abi` APK with end users, as each split only installs on one CPU architecture. Use the **universal APK** for direct sideloading and the **`.aab` bundle** for Google Play.
+
+> Release builds now **fail fast** when `android/key.properties` is missing, so a debug-signed build can never be published by accident (`validateReleaseSigning` in `android/app/build.gradle`).
+
+---
+
+## CI/CD
+
+GitHub Actions pipelines live in `.github/workflows/`. All jobs pin Flutter `3.41.9` and Java 17.
+
+| Workflow | Trigger | What it does |
+| :--- | :--- | :--- |
+| `ci.yml` | Push to `main`/`develop`, PR, manual | `flutter analyze`, full `flutter test` with coverage, PHP lint + 3 backend suites, Android debug build |
+| `release-android.yml` | Tag `v*`, manual | Signed universal APK + Play AAB, signature verification, artifact upload, GitHub Release, optional Play upload |
+| `deploy-backend.yml` | Tag `backend-v*`, manual | FTPS upload of `backend/` to cPanel, preserving server `.env`, `storage/` and `tests/` |
+
+### Required repository secrets
+
+**Android release** (`release-android.yml`):
+
+| Secret | Purpose |
+| :--- | :--- |
+| `ANDROID_KEYSTORE_BASE64` | `base64` of `android/app/upload-keystore.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore store password |
+| `ANDROID_KEY_PASSWORD` | Key password |
+| `ANDROID_KEY_ALIAS` | Key alias (usually `upload`) |
+| `PLAY_SERVICE_ACCOUNT_JSON` | Google Play service-account JSON (optional) |
+
+**Backend deploy** (`deploy-backend.yml`):
+
+| Secret | Purpose |
+| :--- | :--- |
+| `FTP_SERVER` | cPanel host, e.g. `ftp.azagroup.co.tz` |
+| `FTP_USERNAME` | cPanel FTP user |
+| `FTP_PASSWORD` | cPanel FTP password |
+| `FTP_SERVER_DIR` | Target API directory, e.g. `/api.azagroup.co.tz/` |
+
+Enable the Play upload by creating the repository **variable** `PUBLISH_TO_PLAY=true`. Keep `.env`, keystores and passwords out of Git — they are git-ignored and consumed as secrets only.
+
+### Cutting a release
+
+```bash
+git tag v1.0.1
+git push origin v1.0.1
+```
+
+The release workflow reads the version from `pubspec.yaml` (`1.0.1+6`); override it with the `build_name` / `build_number` workflow inputs when needed.
+
+> **Backend alternative**: The repository's `.cpanel.yml` can also deploy on Git push through cPanel's *Git Version Control*. Use either that or `deploy-backend.yml`, not both.
 
 ---
 

@@ -229,7 +229,8 @@ class PosCloudDatabase extends PosLocalDatabase {
       api.put('staff', member['id'] as String, await _images(member));
 
   @override
-  Future<void> deleteStaffMember(String id) => api.delete('staff', id);
+  Future<void> deleteStaffMember(String id, [String? storeId]) =>
+      api.delete('staff', id);
 
   @override
   Future<void> saveStaffRecord(
@@ -288,39 +289,6 @@ class PosCloudDatabase extends PosLocalDatabase {
   @override
   Future<void> deleteExpense(int id) => api.delete('expenses', '$id');
 
-  Map<String, Object?> _orderToMap(CompletedOrder order) => {
-        'id': order.id,
-        'date_time': order.dateTime,
-        'date_label': order.date,
-        'time_label': order.time,
-        'total': order.total,
-        'status': order.status,
-        'cashier_name': order.cashierName,
-        'register_name': order.register,
-        'payment_method': order.paymentMethod,
-        'cash_tendered': order.cashTendered,
-        'change_due': order.changeDue,
-        'customer_name': order.customerName,
-        'discount_amount': order.discountAmount,
-        'discount_label': order.discountLabel,
-        'lines': [
-          for (final line in order.lines)
-            {
-              'item_code': line.itemCode,
-              'item_category': line.itemCategory,
-              'item_name': line.itemName,
-              'item_size': line.itemSize,
-              'quantity': line.quantity,
-              'unit_price': line.unitPrice,
-              'unit_price_value': line.unitPriceValue,
-              'unit_cost': line.unitCost,
-              'art_type': line.artType.name,
-              'image_path': line.imagePath,
-              'item_unit': line.unit,
-            },
-        ],
-      };
-
   @override
   Future<List<CompletedOrder>> loadOrders(String storeId) async {
     if (!api.can('View Sales') && !api.can('View Reports')) return [];
@@ -347,6 +315,7 @@ class PosCloudDatabase extends PosLocalDatabase {
         changeDue: (row['change_due'] as num).toDouble(),
         customerName: row['customer_name'] as String?,
         discountAmount: (row['discount_amount'] as num?)?.toDouble(),
+        taxExempt: row['tax_exempt'] == true,
         discountLabel: row['discount_label'] as String?,
         lines: (row['lines'] as List)
             .map((line) =>
@@ -361,7 +330,7 @@ class PosCloudDatabase extends PosLocalDatabase {
     required List<InventoryProductItem> stockUpdates,
     Map<String, Object?>? creditCustomer,
   }) async {
-    final body = _orderToMap(order);
+    final body = order.toCheckoutMap();
     final fingerprint = Map<String, Object?>.from(body)
       ..remove('id')
       ..remove('date_time')
@@ -400,7 +369,14 @@ class PosCloudDatabase extends PosLocalDatabase {
   }
 
   @override
-  Future<void> deleteOrder(String orderId) async {
-    await api.request('POST', 'orders/${Uri.encodeComponent(orderId)}/void');
+  Future<List<Map<String, Object?>>> loadDebitEntries(String storeId) =>
+      api.rows('debit-entries');
+
+  @override
+  Future<void> deleteOrder(String orderId) => voidRemoteOrder(orderId);
+
+  Future<void> voidRemoteOrder(String orderId, {bool restock = true, String reason = ''}) async {
+    await api.request('POST', 'orders/${Uri.encodeComponent(orderId)}/void',
+        body: {'restock': restock, 'reason': reason});
   }
 }

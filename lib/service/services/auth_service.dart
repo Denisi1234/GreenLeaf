@@ -48,8 +48,6 @@ class AuthService extends ChangeNotifier {
     required String phone,
     required String username,
     required String password,
-    String? businessCategory,
-    String? customCategoryName,
   }) =>
       _store.register(
         name: name,

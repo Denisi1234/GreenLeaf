@@ -147,14 +147,31 @@ class _SquareTenderScreenState extends State<SquareTenderScreen> {
       setState(() => _vm.setCustomer(customer));
     }
     final store = context.read<PosLocalStore>();
-    final confirmed = await SquareCreditChargeSheet.show(
+    final decision = await SquareCreditChargeSheet.show(
       context,
       customerName: customer,
       total: _vm.grandTotal,
       currentBalance: store.customerByName(customer)?.debitBalance ?? 0,
     );
-    if (confirmed == true && mounted) {
+    if (decision == null || !mounted) return;
+    final paidNow = decision.paidNow.clamp(0.0, _vm.grandTotal).toDouble();
+    final remaining = ((_vm.grandTotal - paidNow) * 100).round() / 100;
+    if (paidNow <= 0.005) {
       await _completeTender(method: 'Credit', customerNameOverride: customer);
+    } else if (remaining <= 0.005) {
+      await _completeTender(
+        method: decision.paymentMethod,
+        cashTendered: decision.paymentMethod == 'Cash' ? paidNow : 0,
+        customerNameOverride: customer,
+      );
+    } else {
+      final splitMethod =
+          'Split: ${decision.paymentMethod} (${formatCurrency(paidNow)}) + Credit (${formatCurrency(remaining)})';
+      await _completeTender(
+        method: splitMethod,
+        cashTendered: decision.paymentMethod == 'Cash' ? paidNow : 0,
+        customerNameOverride: customer,
+      );
     }
   }
 
@@ -293,21 +310,10 @@ class _SquareTenderScreenState extends State<SquareTenderScreen> {
               Container(
                 color: Colors.black.withValues(alpha: SqColors.isDark ? 0.6 : 0.3),
                 alignment: Alignment.center,
-                child: Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: SqColors.surface,
-                    border: Border.all(color: SqColors.border),
-                    borderRadius: BorderRadius.circular(SqRadius.lg),
-                  ),
-                  child: SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      color: SqColors.primary,
-                    ),
-                  ),
+                padding: const EdgeInsets.symmetric(horizontal: SqSpace.xxxl),
+                child: SqCardSkeleton(
+                  compact: true,
+                  label: sw ? 'Inakamilisha malipo…' : 'Processing payment…',
                 ),
               ),
           ],
@@ -400,18 +406,9 @@ class _SquareTenderScreenState extends State<SquareTenderScreen> {
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
                   decoration: BoxDecoration(
-                    color: SqColors.surface,
-                    borderRadius: BorderRadius.circular(16),
+                    color: SqColors.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: SqColors.border, width: 1),
-                    boxShadow: SqColors.isDark
-                        ? null
-                        : const [
-                            BoxShadow(
-                              color: Color(0x0A000000),
-                              blurRadius: 12,
-                              offset: Offset(0, 3),
-                            ),
-                          ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -807,11 +804,11 @@ class _SquareTenderScreenState extends State<SquareTenderScreen> {
             top: false,
             child: SqPrimaryPillButton(
               label: sw ? 'Kamilisha malipo' : 'Complete split payment',
-              onPressed: remaining <= 0.01 && _vm.splitPayments.isNotEmpty
+              onPressed: (remaining * 100).round() == 0 && _vm.splitPayments.isNotEmpty
                   ? () {
                       final summary = _vm.splitPayments
                           .map((p) =>
-                              '${p.method} (${formatCurrency(p.amount)})')
+                              '${p.method} (${p.amount.toStringAsFixed(2)})')
                           .join(' + ');
                       final cashChunk = _vm.splitPayments
                           .where((p) => p.method.toLowerCase() == 'cash')

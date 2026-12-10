@@ -181,9 +181,11 @@ class PosReportData {
       ReportData.inventory => _inventoryRows(inventory),
       ReportData.lowInventory => _inventoryRows(
           inventory.where(
-            (item) => item.stockState != InventoryStockState.inStock,
+            (item) =>
+                item.trackStock && item.stockState != InventoryStockState.inStock,
           ),
         ),
+      ReportData.expiringStock => _expiringStockRows(inventory),
       ReportData.profitLoss => _profitLoss(sales, spending),
       ReportData.hourly => _salesSummary(
           sales,
@@ -247,7 +249,7 @@ class PosReportData {
       ReportData.stockByCategory => _stockSummary(inventory, byCategory: true),
       ReportData.stockValue => _stockSummary(inventory),
       ReportData.outOfStock => _inventoryRows(
-          inventory.where((item) => item.stockCount <= 0),
+          inventory.where((item) => item.trackStock && item.stockCount <= 0),
         ),
       ReportData.averageBasket => _averageBasket(sales),
       ReportData.creditSales => _saleRows(sales.where((sale) => sale.isCredit)),

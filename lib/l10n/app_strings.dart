@@ -167,8 +167,6 @@ class AppStrings {
       _pick('Monthly statement ready', 'Taarifa ya mwezi iko tayari');
   String get systemUpdateCompleted =>
       _pick('System update completed', 'Sasisho la mfumo limekamilika');
-  String newSaleMessage(String amount, String table) =>
-      _pick('TSh $amount from Table $table', 'TSh $amount kutoka Meza $table');
   String lowStockMessage(String item) => _pick(
       '$item is under the reorder level',
       '$item iko chini ya kiwango cha kuagiza');
@@ -186,9 +184,6 @@ class AppStrings {
       'Try adjusting your search query', 'Jaribu kurekebisha utafutaji wako');
   String get checkout => _pick('Checkout', 'Malipo');
   String get checkoutRetail => _pick('Checkout', 'Lipa');
-  String get checkoutRestaurant => _pick('Open Table', 'Fungua Meza');
-  String get checkoutWarehouse => _pick('Process Order', 'Kamilisha Oda');
-  String get checkoutSupermarket => _pick('Loyalty Checkout', 'Lipa na Pointi');
 
   String get reportHub => _pick('Report Hub', 'Kituo cha Ripoti');
   String get reportsSubtitle => _pick('View insights, trends, and downloads',
@@ -505,8 +500,6 @@ class AppStrings {
   String get ordersTodayInsight => _pick(
       'Number of completed sales today.', 'Idadi ya mauzo yaliyokamilika leo.');
   String get perOrder => _pick('Per order', 'Kwa kila oda');
-  String get prescriptionRefillsNotTracked => _pick(
-      'Prescription refills are not tracked', 'Ujazaji wa dawa haujafuatiliwa');
   String get priorityEmailChatSupport => _pick(
       'Priority email and chat support',
       'Usaidizi wa kipaumbele kwa baruapepe na gumzo');
@@ -525,8 +518,6 @@ class AppStrings {
       'Secure payments. Cancel anytime.',
       'Malipo salama. Ghairi wakati wowote.');
   String get seeAll => _pick('See all', 'Tazama yote');
-  String get serviceClaimsNotTracked =>
-      _pick('Service claims are not tracked', 'Madai ya huduma hayafuatiliwi');
   String get soldToday => _pick('sold today', 'zimeuzwa leo');
   String get starter => _pick('Starter', 'Mwanzo');
   String get starterDescription => _pick('For getting started with your store.',

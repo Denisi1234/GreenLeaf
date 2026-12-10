@@ -145,7 +145,9 @@ class SquareBottomNav extends StatelessWidget {
               Divider(height: 1, thickness: 1, color: SqColors.divider),
               if (store.stores.length > 1)
                 InkWell(
-                  onTap: () => SquareBranchSwitcherSheet.show(context),
+                  onTap: store.canSwitchStores
+                      ? () => SquareBranchSwitcherSheet.show(context)
+                      : null,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 10, 12, 6),
                     child: Row(
@@ -164,8 +166,9 @@ class SquareBottomNav extends StatelessWidget {
                             ),
                           ),
                         ),
-                        Icon(SqIcons.chevronRight,
-                            size: 15, color: SqColors.inkMuted),
+                        if (store.canSwitchStores)
+                          Icon(SqIcons.chevronRight,
+                              size: 15, color: SqColors.inkMuted),
                       ],
                     ),
                   ),
@@ -239,94 +242,97 @@ class _SquareNavTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = selected ? SqColors.ink : SqColors.inkMuted;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: Material(
-        color: (horizontal && selected)
-            ? SqColors.primaryTint
-            : Colors.transparent,
-        borderRadius: horizontal
-            ? const BorderRadius.all(Radius.circular(SqRadius.md))
-            : null,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          splashColor: SqColors.active.splash,
-          highlightColor: Colors.transparent,
-          child: Padding(
-            padding: horizontal
-                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 13)
-                : EdgeInsets.zero,
-            child: Flex(
-              direction: horizontal ? Axis.horizontal : Axis.vertical,
-              mainAxisAlignment: horizontal
-                  ? MainAxisAlignment.start
-                  : MainAxisAlignment.center,
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Icon(icon, size: 22, color: color),
-                    if (badge > 0)
-                      Positioned(
-                        top: -5,
-                        right: -10,
-                        child: Container(
-                          constraints: const BoxConstraints(
-                            minWidth: 17,
-                            minHeight: 17,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: SqColors.primary,
-                            border: Border.all(
-                              color: SqColors.canvas,
-                              width: 1.5,
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: Material(
+          color: (horizontal && selected)
+              ? SqColors.primaryTint
+              : Colors.transparent,
+          borderRadius: horizontal
+              ? const BorderRadius.all(Radius.circular(SqRadius.md))
+              : null,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            splashColor: SqColors.active.splash,
+            highlightColor: Colors.transparent,
+            child: Padding(
+              padding: horizontal
+                  ? const EdgeInsets.symmetric(horizontal: 12, vertical: 13)
+                  : EdgeInsets.zero,
+              child: Flex(
+                direction: horizontal ? Axis.horizontal : Axis.vertical,
+                mainAxisAlignment: horizontal
+                    ? MainAxisAlignment.start
+                    : MainAxisAlignment.center,
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Icon(icon, size: 22, color: color),
+                      if (badge > 0)
+                        Positioned(
+                          top: -5,
+                          right: -10,
+                          child: Container(
+                            constraints: const BoxConstraints(
+                              minWidth: 17,
+                              minHeight: 17,
                             ),
-                            borderRadius: const BorderRadius.all(
-                              Radius.circular(99),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 1,
                             ),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            badge > 99 ? '99+' : '$badge',
-                            style: TextStyle(
-                              color: SqColors.onPrimary,
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                              height: 1.1,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
+                            decoration: BoxDecoration(
+                              color: SqColors.primary,
+                              border: Border.all(
+                                color: SqColors.canvas,
+                                width: 1.5,
+                              ),
+                              borderRadius: const BorderRadius.all(
+                                Radius.circular(99),
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              badge > 99 ? '99+' : '$badge',
+                              style: TextStyle(
+                                color: SqColors.onPrimary,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                height: 1.1,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-                SizedBox(
-                  width: horizontal ? 14 : null,
-                  height: horizontal ? null : 3,
-                ),
-                AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 150),
-                  style: SqText.navLabel.copyWith(
-                    color: color,
-                    fontSize: horizontal ? 14 : 11.5,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ],
                   ),
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  SizedBox(
+                    width: horizontal ? 14 : null,
+                    height: horizontal ? null : 3,
                   ),
-                ),
-              ],
+                  AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 150),
+                    style: SqText.navLabel.copyWith(
+                      color: color,
+                      fontSize: horizontal ? 14 : 11.5,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

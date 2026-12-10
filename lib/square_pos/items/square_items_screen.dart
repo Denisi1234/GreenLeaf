@@ -286,39 +286,15 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
                             trailingText: sw ? 'Badili jina' : 'Rename',
                             showChevron: true,
                             onTap: () async {
-                              final ctrl = TextEditingController(text: cat);
-                              final renamed = await showDialog<String>(
-                                context: sheetCtx,
-                                builder: (dCtx) => SqSheetScope(
-                                  disposables: [ctrl],
-                                  builder: (dCtx) => AlertDialog(
-                                    title: Text(
-                                      sw
-                                          ? 'Badili jina la kundi'
-                                          : 'Rename category',
-                                    ),
-                                    content: TextField(
-                                      controller: ctrl,
-                                      autofocus: true,
-                                      decoration: InputDecoration(
-                                        labelText:
-                                            sw ? 'Jina jipya' : 'New name',
-                                      ),
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.of(dCtx).pop(),
-                                        child: Text(sw ? 'Ghairi' : 'Cancel'),
-                                      ),
-                                      TextButton(
-                                        onPressed: () => Navigator.of(dCtx)
-                                            .pop(ctrl.text.trim()),
-                                        child: Text(sw ? 'Hifadhi' : 'Save'),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                              final renamed = await showSqTextInputSheet(
+                                sheetCtx,
+                                title: sw
+                                    ? 'Badili jina la kundi'
+                                    : 'Rename category',
+                                label: sw ? 'Jina jipya' : 'New name',
+                                initialValue: cat,
+                                saveLabel: sw ? 'Hifadhi' : 'Save',
+                                cancelLabel: sw ? 'Ghairi' : 'Cancel',
                               );
                               if (renamed != null &&
                                   renamed.isNotEmpty &&
@@ -361,10 +337,13 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
   Future<void> _exportCsv(List<InventoryProductItem> items) async {
     final buf = StringBuffer()
       ..writeln(
-          'Code,Name,Category,CostPrice,SalePrice,Quantity,Unit,AllowFractional,PackName,PackSize');
+          'Code,Name,Category,CostPrice,SalePrice,Quantity,Unit,AllowFractional,PackName,PackSize,PackPrice,SellingMode,ExpiryDate');
     for (final item in items) {
+      final exp = item.effectiveExpiryDate != null
+          ? formatExpiryDateIso(item.effectiveExpiryDate!)
+          : '';
       buf.writeln(
-        '"${item.code}","${item.name.replaceAll('"', '""')}","${item.category}",${item.purchasePrice},${item.sellingPrice},${formatQuantity(item.stockCount)},"${item.unit}",${item.allowFractional},"${item.packName ?? ''}",${item.packSize != null ? formatQuantity(item.packSize!) : ''}',
+        '"${item.code}","${item.name.replaceAll('"', '""')}","${item.category}",${item.purchasePrice},${item.sellingPrice},${formatQuantity(item.stockCount)},"${item.unit}",${item.allowFractional},"${item.packName ?? ''}",${item.packSize != null ? formatQuantity(item.packSize!) : ''},${item.packPrice ?? ''},"${item.effectiveSellingMode.wireValue}","$exp"',
       );
     }
     final fileName =
@@ -600,8 +579,13 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
           barcode.contains(q) ||
           item.category.toLowerCase().contains(q);
       final matchesStock = switch (_stockFilter) {
-        'low' => item.stockCount > 0 && item.stockCount <= threshold,
-        'out' => item.stockCount <= 0,
+        'low' => item.trackStock &&
+            !item.isAmountOnly &&
+            item.stockCount > 0 &&
+            item.stockCount <= threshold,
+        'out' => item.trackStock && item.stockCount <= 0,
+        'expiring' => item.isExpiringSoon,
+        'expired' => item.isExpired,
         _ => true,
       };
       final matchesCat = _category == null || item.category == _category;
@@ -611,13 +595,22 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
     filtered.sort((a, b) => switch (_sort) {
           'low' => a.stockCount.compareTo(b.stockCount),
           'high' => b.stockCount.compareTo(a.stockCount),
+          'expiry' => (a.effectiveExpiryDate ?? DateTime(9999))
+              .compareTo(b.effectiveExpiryDate ?? DateTime(9999)),
           _ => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
         });
 
     final lowCount = inventory
-        .where((i) => i.stockCount > 0 && i.stockCount <= threshold)
+        .where((i) =>
+            i.trackStock &&
+            !i.isAmountOnly &&
+            i.stockCount > 0 &&
+            i.stockCount <= threshold)
         .length;
-    final outCount = inventory.where((i) => i.stockCount <= 0).length;
+    final outCount =
+        inventory.where((i) => i.trackStock && i.stockCount <= 0).length;
+    final expiringCount = inventory.where((i) => i.isExpiringSoon).length;
+    final expiredCount = inventory.where((i) => i.isExpired).length;
 
     return Scaffold(
       backgroundColor: SqColors.canvas,
@@ -649,11 +642,15 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
                   borderRadius: BorderRadius.circular(SqRadius.md),
                   clipBehavior: Clip.antiAlias,
                   child: PopupMenuButton<String>(
+                    tooltip: sw ? 'Panga na hatua' : 'Sort & bulk actions',
                     padding: EdgeInsets.zero,
                     icon: Icon(SqIcons.overflow,
                         size: 19, color: SqColors.ink),
                     onSelected: (val) async {
-                      if (val == 'az' || val == 'low' || val == 'high') {
+                      if (val == 'az' ||
+                          val == 'low' ||
+                          val == 'high' ||
+                          val == 'expiry') {
                         setState(() => _sort = val);
                       } else if (val == 'count') {
                         await _openStockCountSheet(store, sw);
@@ -690,6 +687,13 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
                         checked: _sort == 'high',
                         child: Text(
                             sw ? 'Stoo kubwa kwanza' : 'Highest stock first'),
+                      ),
+                      CheckedPopupMenuItem(
+                        value: 'expiry',
+                        checked: _sort == 'expiry',
+                        child: Text(sw
+                            ? 'Karibu kuisha muda kwanza'
+                            : 'Earliest expiry first'),
                       ),
                       const PopupMenuDivider(),
                       if (canManage) ...[
@@ -734,7 +738,7 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
             ),
           ),
           SizedBox(
-            height: 44,
+            height: SqSize.chipBarHeight,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -766,6 +770,34 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
                     _stockFilter = _stockFilter == 'out' ? 'all' : 'out';
                   }),
                 ),
+                if (expiringCount > 0 || _stockFilter == 'expiring') ...[
+                  const SizedBox(width: 8),
+                  SqFilterChip(
+                    label:
+                        '${sw ? 'Zinakaribia kuisha' : 'Expiring'} ($expiringCount)',
+                    dotColor: SqColors.warningDot,
+                    selected: _stockFilter == 'expiring',
+                    onTap: () => setState(() {
+                      _stockFilter =
+                          _stockFilter == 'expiring' ? 'all' : 'expiring';
+                      if (_stockFilter == 'expiring') _sort = 'expiry';
+                    }),
+                  ),
+                ],
+                if (expiredCount > 0 || _stockFilter == 'expired') ...[
+                  const SizedBox(width: 8),
+                  SqFilterChip(
+                    label:
+                        '${sw ? 'Zimekwisha muda' : 'Expired'} ($expiredCount)',
+                    dotColor: SqColors.negativeFg,
+                    selected: _stockFilter == 'expired',
+                    onTap: () => setState(() {
+                      _stockFilter =
+                          _stockFilter == 'expired' ? 'all' : 'expired';
+                      if (_stockFilter == 'expired') _sort = 'expiry';
+                    }),
+                  ),
+                ],
                 if (categories.isNotEmpty) ...[
                   const SizedBox(width: 8),
                   PopupMenuButton<String>(
@@ -814,16 +846,28 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
                                     : 'No matching items'),
                             style: SqText.modalTitle,
                           ),
-                          const SizedBox(height: 14),
+                          if (inventory.isEmpty) ...[
+                            const SizedBox(height: SqSpace.sm),
+                            Text(
+                              sw
+                                  ? 'Ongeza bidhaa yako ya kwanza yenye bei na stoo ili uanze kuuza kwenye Rejista.'
+                                  : 'Add your first product with a selling price and stock to start selling at Checkout.',
+                              textAlign: TextAlign.center,
+                              style: SqText.rowSubtitle,
+                            ),
+                          ],
+                          const SizedBox(height: SqSpace.lg),
                           if (inventory.isEmpty && canManage)
                             SqPrimaryPillButton(
-                              height: 46,
-                              label: sw ? 'Ongeza bidhaa' : 'Create item',
+                              height: SqSize.controlHeight,
+                              label: sw
+                                  ? 'Ongeza bidhaa ya kwanza'
+                                  : 'Add your first item',
                               onPressed: _openCreate,
                             )
                           else if (inventory.isNotEmpty)
                             SqSecondaryPillButton(
-                              height: 44,
+                              height: SqSize.chipBarHeight,
                               label: sw ? 'Ondoa vichujio' : 'Clear filters',
                               onPressed: () => setState(() {
                                 _searchCtrl.clear();
@@ -836,24 +880,72 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
                       ),
                     ),
                   )
-                : ListView.builder(
-                    padding: const EdgeInsets.only(bottom: 24),
+                : RefreshIndicator(
+                    color: SqColors.primary,
+                    onRefresh: () => store.refreshFromServer(),
+                    child: ListView.builder(
+                      padding: const EdgeInsets.only(bottom: 24),
                     itemCount: filtered.length,
                     itemBuilder: (context, index) {
                       final item = filtered[index];
-                      final isOut = item.stockCount <= 0;
-                      final isLow = !isOut && item.stockCount <= threshold;
+                      final isOut = item.trackStock && item.stockCount <= 0;
+                      final isLow = item.trackStock &&
+                          !isOut &&
+                          (item.isAmountOnly
+                              ? item.stockState == InventoryStockState.lowStock
+                              : item.stockCount <= threshold);
                       final hasImg = item.imagePath?.trim().isNotEmpty == true;
-                      final isMeasured = item.allowFractional ||
-                          item.unit.toLowerCase() != 'pcs';
-                      final price = isMeasured
-                          ? '${formatMoney(item.sellingPrice, currency)}/${item.unit}'
-                          : formatMoney(item.sellingPrice, currency);
+                      final isMeasured = !item.isAmountOnly &&
+                          (item.allowFractional ||
+                              item.unit.toLowerCase() != 'pcs');
+                      final price = item.isAmountOnly
+                          ? (sw ? 'Kwa pesa' : 'By amount')
+                          : isMeasured
+                              ? '${formatMoney(item.sellingPrice, currency)}/${item.unit}'
+                              : formatMoney(item.sellingPrice, currency);
+                      final daysLeft = item.daysUntilExpiry;
+                      final expiryNote = daysLeft == null
+                          ? null
+                          : daysLeft < 0
+                              ? (sw ? 'Imeisha muda!' : 'Expired!')
+                              : daysLeft == 0
+                                  ? (sw ? 'Inaisha leo' : 'Expires today')
+                                  : item.isExpiringSoon
+                                      ? (sw
+                                          ? 'Siku $daysLeft kuisha'
+                                          : '${daysLeft}d to expiry')
+                                      : 'Exp ${formatExpiryDateIso(item.effectiveExpiryDate!)}';
                       final sub = [
                         if (item.code.trim().isNotEmpty) item.code.trim(),
                         if (item.category.trim().isNotEmpty)
                           item.category.trim(),
+                        if (expiryNote != null) expiryNote,
                       ].join(' · ');
+                      final stockPillLabel = item.isAmountOnly
+                          ? (!item.trackStock
+                              ? (sw ? 'Wazi' : 'Open')
+                              : (isOut
+                                  ? (sw ? 'Baki 0' : 'Pool 0')
+                                  : '~${formatMoney(item.stockCount, currency)}'))
+                          : (isOut
+                              ? (sw ? 'Imeisha' : 'Out')
+                              : formatStockWithUnit(
+                                  item.stockCount,
+                                  item.unit,
+                                ));
+                      final stockPillTone = item.isExpired
+                          ? SqTone.negative
+                          : item.isExpiringSoon
+                              ? SqTone.warning
+                              : (item.isAmountOnly && !item.trackStock)
+                                  ? SqTone.neutral
+                                  : isOut
+                                      ? (item.isAmountOnly
+                                          ? SqTone.warning
+                                          : SqTone.negative)
+                                      : isLow
+                                          ? SqTone.warning
+                                          : SqTone.neutral;
 
                       return SqRow(
                         minHeight: 68,
@@ -889,25 +981,18 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
                             Text(price, style: SqText.rowAmount),
                             const SizedBox(height: 5),
                             SqStockPill(
-                              label: isOut
-                                  ? (sw ? 'Imeisha' : 'Out')
-                                  : formatStockWithUnit(
-                                      item.stockCount,
-                                      item.unit,
-                                    ),
-                              tone: isOut
-                                  ? SqTone.negative
-                                  : isLow
-                                      ? SqTone.warning
-                                      : SqTone.neutral,
-                              onTap:
-                                  canManage ? () => _adjustStock(item) : null,
+                              label: stockPillLabel,
+                              tone: stockPillTone,
+                              onTap: canManage && !item.isAmountOnly
+                                  ? () => _adjustStock(item)
+                                  : null,
                             ),
                           ],
                         ),
                       );
                     },
                   ),
+                ),
           ),
         ],
       ),

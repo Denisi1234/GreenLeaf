@@ -160,11 +160,9 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
 
-    // Step 3 of 4: Choose your POS mode
+    // Step 3 of 4: Retail register defaults
     expect(find.text('Step 3 of 4'), findsOneWidget);
-    expect(find.text('Choose your POS mode'), findsOneWidget);
-    await tester.tap(find.text('Quick Service'));
-    await tester.pumpAndSettle();
+    expect(find.text('Retail register defaults'), findsOneWidget);
 
     await tester.tap(find.text('Continue'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 250)));

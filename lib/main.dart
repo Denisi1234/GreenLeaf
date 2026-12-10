@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 
 import 'app.dart';
+import 'service/app_crash_reporter.dart';
 import 'service/app_notification_service.dart';
 import 'service/app_update_service.dart';
 import 'service/pos_local_store.dart';
@@ -11,41 +14,155 @@ import 'square_pos/auth/square_auth_gate.dart';
 import 'square_pos/auth/square_login_screen.dart';
 import 'square_pos/core/square_core.dart';
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(
-    SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-      statusBarBrightness: Brightness.light,
-      systemNavigationBarColor: SqColors.canvas,
-      systemNavigationBarIconBrightness: Brightness.dark,
+void main() {
+  // The root zone is installed before the binding so even a failure during
+  // binding/plugin initialization is captured instead of killing the process.
+  runZonedGuarded(
+    () {
+      WidgetsFlutterBinding.ensureInitialized();
+      AppCrashReporter.install();
+      unawaited(_bootstrap());
+    },
+    (error, stack) => AppCrashReporter.record(
+      error,
+      stack,
+      context: 'RootZone',
     ),
   );
+}
+
+Future<void> _bootstrap() async {
   try {
-    await initializeDateFormatting();
-  } catch (e) {
-    debugPrint('[main] Date formatting init warning: $e');
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+        systemNavigationBarColor: Color(0xFFFFFFFF),
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+    );
+    try {
+      await initializeDateFormatting();
+    } catch (error, stack) {
+      await AppCrashReporter.record(error, stack, context: 'DateFormatting');
+    }
+
+    final store = PosLocalStore();
+    runApp(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: store),
+          ChangeNotifierProvider.value(value: store.authService),
+          ChangeNotifierProvider.value(value: store.salesService),
+          ChangeNotifierProvider.value(value: store.inventoryService),
+          ChangeNotifierProvider.value(value: store.accountingService),
+        ],
+        child: AppBootstrapper(store: store),
+      ),
+    );
+
+    // Non-critical plugins start after the first frame so neither can block or
+    // crash startup. Each is independently guarded.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_safeStartupTask(
+        AppNotificationService.instance.initialize,
+        context: 'Notifications',
+      ));
+      unawaited(_safeStartupTask(
+        AppUpdateService.instance.initialize,
+        context: 'InAppUpdates',
+      ));
+    });
+  } catch (error, stack) {
+    await AppCrashReporter.record(error, stack, context: 'Bootstrap');
+    // Never leave the user with a blank window: render a minimal, dependency
+    // free recovery UI instead.
+    runApp(BootFailureApp(error: error));
   }
-  final store = PosLocalStore();
-  runApp(
-    MultiProvider(
-      providers: [
-        ChangeNotifierProvider.value(value: store),
-        ChangeNotifierProvider.value(value: store.authService),
-        ChangeNotifierProvider.value(value: store.salesService),
-        ChangeNotifierProvider.value(value: store.inventoryService),
-        ChangeNotifierProvider.value(value: store.accountingService),
-      ],
-      child: AppBootstrapper(store: store),
-    ),
-  );
-  // Initialize local notifications and silent Play In-App Updates after the
-  // first frame so neither can block or crash app startup.
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    AppNotificationService.instance.initialize();
-    AppUpdateService.instance.initialize();
-  });
+}
+
+Future<void> _safeStartupTask(
+  FutureOr<void> Function() task, {
+  required String context,
+}) async {
+  try {
+    await Future<void>.sync(task);
+  } catch (error, stack) {
+    await AppCrashReporter.record(error, stack, context: context);
+  }
+}
+
+/// Last-resort UI shown if the Flutter tree itself cannot be built.
+class BootFailureApp extends StatelessWidget {
+  const BootFailureApp({super.key, this.error});
+
+  final Object? error;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'Aza POS',
+      home: Scaffold(
+        backgroundColor: const Color(0xFFFFFFFF),
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 380),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.error_outline_rounded,
+                      color: Color(0xFFD93025),
+                      size: 44,
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Aza POS could not start',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF111111),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Please close and reopen the app. Your sales and inventory '
+                      'data remain saved on this device.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.45,
+                        color: Color(0xFF707070),
+                      ),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        error.toString(),
+                        textAlign: TextAlign.center,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF999999),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Seamless single-MaterialApp bootstrapper matching real Square POS cold launch:

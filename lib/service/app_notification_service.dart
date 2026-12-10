@@ -182,6 +182,31 @@ class AppNotificationService {
     );
   }
 
+  /// Show a real system notification for expired or soon-to-expire stock
+  Future<void> showExpiryNotification({
+    required String productName,
+    required int daysRemaining,
+  }) async {
+    final isExpired = daysRemaining < 0;
+    final title = isExpired
+        ? 'Bidhaa Imeisha Muda wa Matumizi ⛔'
+        : 'Tahadhari ya Muda wa Matumizi ⏳';
+    final body = isExpired
+        ? 'Bidhaa "$productName" imepitiliza tarehe ya mwisho wa matumizi!'
+        : daysRemaining == 0
+            ? 'Bidhaa "$productName" inaisha muda wa matumizi leo!'
+            : 'Bidhaa "$productName" imebakiza siku $daysRemaining kuisha muda!';
+    await showNotification(
+      id: ('exp:$productName').hashCode.abs() % 100000,
+      title: title,
+      body: body,
+      channelId: alertsChannelId,
+      channelName: alertsChannelName,
+      channelDescription: alertsChannelDesc,
+      payload: 'expiry:$productName',
+    );
+  }
+
   /// Generic display method for real OS push notifications
   Future<void> showNotification({
     required int id,

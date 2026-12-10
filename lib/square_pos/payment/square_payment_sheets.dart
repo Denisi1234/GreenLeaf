@@ -221,8 +221,22 @@ class _SquareDiscountSheetState extends State<SquareDiscountSheet> {
   }
 }
 
+/// Result from [SquareCreditChargeSheet]: optional upfront payment plus
+/// remaining credit balance charged to the customer.
+class SquareCreditChargeDecision {
+  const SquareCreditChargeDecision({
+    required this.paidNow,
+    required this.paymentMethod,
+  });
+
+  final double paidNow;
+  final String paymentMethod;
+}
+
 /// Brand-new 100% Square POS Mobile Credit Sale Confirmation sheet.
-class SquareCreditChargeSheet extends StatelessWidget {
+/// Supports full credit (0 paid upfront), half (50% paid now + 50% credit),
+/// or any custom partial payment upfront with the remainder on credit.
+class SquareCreditChargeSheet extends StatefulWidget {
   const SquareCreditChargeSheet({
     super.key,
     required this.customerName,
@@ -234,14 +248,15 @@ class SquareCreditChargeSheet extends StatelessWidget {
   final double total;
   final double currentBalance;
 
-  static Future<bool?> show(
+  static Future<SquareCreditChargeDecision?> show(
     BuildContext context, {
     required String customerName,
     required double total,
     required double currentBalance,
   }) {
-    return showModalBottomSheet<bool>(
+    return showModalBottomSheet<SquareCreditChargeDecision>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: SqColors.surface,
       builder: (_) => SquareCreditChargeSheet(
         customerName: customerName,
@@ -252,60 +267,231 @@ class SquareCreditChargeSheet extends StatelessWidget {
   }
 
   @override
+  State<SquareCreditChargeSheet> createState() =>
+      _SquareCreditChargeSheetState();
+}
+
+class _SquareCreditChargeSheetState extends State<SquareCreditChargeSheet> {
+  final TextEditingController _paidCtrl = TextEditingController();
+  int _mode = 0; // 0 = full credit, 1 = half (50%), 2 = custom
+  String _method = 'Cash';
+  double _customPaid = 0;
+
+  @override
+  void dispose() {
+    _paidCtrl.dispose();
+    super.dispose();
+  }
+
+  double get _halfAmount => ((widget.total / 2) * 100).round() / 100;
+
+  double get _paidNow {
+    final raw = switch (_mode) {
+      1 => _halfAmount,
+      2 => _customPaid,
+      _ => 0.0,
+    };
+    return raw.clamp(0.0, widget.total).toDouble();
+  }
+
+  void _selectMode(int next) {
+    setState(() {
+      _mode = next;
+      if (next == 1) {
+        _paidCtrl.text = _halfAmount.toStringAsFixed(0);
+      } else if (next == 2) {
+        if (_paidCtrl.text.trim().isEmpty) {
+          _customPaid = _halfAmount;
+          _paidCtrl.text = _halfAmount.toStringAsFixed(0);
+        }
+      } else {
+        _customPaid = 0;
+        _paidCtrl.clear();
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     SqThemeScope.watch(context);
     final store = context.watch<PosLocalStore>();
     final sw = store.languageCode == 'sw';
     final currency = store.profile.currency;
-    final newBalance = currentBalance + total;
+    final paidNow = _paidNow;
+    final creditPortion =
+        ((widget.total - paidNow).clamp(0.0, widget.total) * 100).round() / 100;
+    final newBalance = widget.currentBalance + creditPortion;
 
-    return SafeArea(
-      top: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SqModalHeader(
-            title: sw ? 'Rekodi mauzo ya mkopo' : 'Charge to customer credit',
-            subtitle: customerName,
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Column(
-                  children: [
-                    _CreditLine(
-                      label: sw ? 'Jumla ya mauzo' : 'Sale total',
-                      value: formatMoney(total, currency),
-                    ),
-                    const SizedBox(height: 8),
-                    _CreditLine(
-                      label: sw ? 'Deni la sasa' : 'Current balance',
-                      value: formatMoney(currentBalance, currency),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Divider(
-                          height: 1, thickness: 1, color: SqColors.divider),
-                    ),
-                    _CreditLine(
-                      label: sw ? 'Deni baada ya mauzo' : 'Balance after sale',
-                      value: formatMoney(newBalance, currency),
-                      bold: true,
-                    ),
-                  ],
+    final String confirmLabel;
+    if (paidNow <= 0.005) {
+      confirmLabel = sw ? 'Thibitisha mkopo' : 'Confirm credit sale';
+    } else if (creditPortion <= 0.005) {
+      confirmLabel =
+          '${sw ? 'Lipa' : 'Pay'} ${formatMoney(paidNow, currency)}';
+    } else {
+      confirmLabel = sw
+          ? 'Lipa ${formatMoney(paidNow, currency)} · Mkopo ${formatMoney(creditPortion, currency)}'
+          : 'Pay ${formatMoney(paidNow, currency)} · Credit ${formatMoney(creditPortion, currency)}';
+    }
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SqModalHeader(
+                title:
+                    sw ? 'Rekodi mauzo ya mkopo' : 'Charge to customer credit',
+                subtitle: widget.customerName,
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        sw ? 'MALIPO YA AWALI (HIARI)' : 'PAID NOW (OPTIONAL)',
+                        style: SqText.sectionLabel,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          SqFilterChip(
+                            label: sw ? 'Mkopo wote (0)' : 'Full credit',
+                            selected: _mode == 0,
+                            onTap: () => _selectMode(0),
+                          ),
+                          SqFilterChip(
+                            label: sw
+                                ? 'Nusu (50%) · ${formatMoney(_halfAmount, currency)}'
+                                : 'Half (50%) · ${formatMoney(_halfAmount, currency)}',
+                            selected: _mode == 1,
+                            onTap: () => _selectMode(1),
+                          ),
+                          SqFilterChip(
+                            label: sw ? 'Kiasi kingine' : 'Custom',
+                            selected: _mode == 2,
+                            onTap: () => _selectMode(2),
+                          ),
+                        ],
+                      ),
+                      if (_mode == 2) ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _paidCtrl,
+                          autofocus: true,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          style: SqText.rowAmount,
+                          decoration: InputDecoration(
+                            labelText:
+                                sw ? 'Kiasi kinacholipwa sasa' : 'Paid now',
+                            prefixText:
+                                currency.isNotEmpty ? '$currency ' : null,
+                          ),
+                          onChanged: (raw) {
+                            final parsed =
+                                double.tryParse(raw.trim().replaceAll(',', '')) ??
+                                    0;
+                            setState(() => _customPaid = parsed < 0 ? 0 : parsed);
+                          },
+                        ),
+                      ],
+                      if (paidNow > 0.005) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          sw ? 'NJIA YA MALIPO YA SASA' : 'PAYMENT METHOD',
+                          style: SqText.sectionLabel,
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final m in const [
+                              'Cash',
+                              'Mobile Money',
+                              'Card',
+                            ])
+                              SqFilterChip(
+                                label: switch (m) {
+                                  'Cash' => sw ? 'Taslimu' : 'Cash',
+                                  'Mobile Money' =>
+                                    sw ? 'Simu' : 'Mobile Money',
+                                  _ => sw ? 'Kadi' : 'Card',
+                                },
+                                selected: _method == m,
+                                onTap: () => setState(() => _method = m),
+                              ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      _CreditLine(
+                        label: sw ? 'Jumla ya mauzo' : 'Sale total',
+                        value: formatMoney(widget.total, currency),
+                      ),
+                      if (paidNow > 0.005) ...[
+                        const SizedBox(height: 8),
+                        _CreditLine(
+                          label: sw
+                              ? 'Imelipwa sasa ($_method)'
+                              : 'Paid now ($_method)',
+                          value: '−${formatMoney(paidNow, currency)}',
+                          valueColor: SqColors.positiveFg,
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      _CreditLine(
+                        label: sw ? 'Salio linaongezeka (Mkopo)' : 'Credit charged',
+                        value: formatMoney(creditPortion, currency),
+                      ),
+                      const SizedBox(height: 8),
+                      _CreditLine(
+                        label: sw ? 'Deni la zamani' : 'Current balance',
+                        value: formatMoney(widget.currentBalance, currency),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: SqColors.divider,
+                        ),
+                      ),
+                      _CreditLine(
+                        label: sw ? 'Deni baada ya mauzo' : 'Balance after sale',
+                        value: formatMoney(newBalance, currency),
+                        bold: true,
+                      ),
+                      const SizedBox(height: 20),
+                      SqPrimaryPillButton(
+                        label: confirmLabel,
+                        onPressed: () => Navigator.of(context).pop(
+                          SquareCreditChargeDecision(
+                            paidNow: paidNow,
+                            paymentMethod: _method,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 20),
-                SqPrimaryPillButton(
-                  label: sw ? 'Thibitisha mkopo' : 'Confirm credit sale',
-                  onPressed: () => Navigator.of(context).pop(true),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -316,11 +502,13 @@ class _CreditLine extends StatelessWidget {
     required this.label,
     required this.value,
     this.bold = false,
+    this.valueColor,
   });
 
   final String label;
   final String value;
   final bool bold;
+  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -330,9 +518,10 @@ class _CreditLine extends StatelessWidget {
         const Spacer(),
         Text(
           value,
-          style: bold
-              ? SqText.rowAmount.copyWith(color: SqColors.negativeFg)
-              : SqText.rowAmount,
+          style: (bold
+                  ? SqText.rowAmount.copyWith(color: SqColors.negativeFg)
+                  : SqText.rowAmount)
+              .copyWith(color: valueColor),
         ),
       ],
     );

@@ -45,12 +45,14 @@ class ReceivingLine {
   final double quantity;
   final double unitCost;
   final double sellingPrice;
+  final DateTime? expiryDate;
 
   const ReceivingLine({
     required this.productName,
     required this.quantity,
     required this.unitCost,
     this.sellingPrice = 0,
+    this.expiryDate,
   });
 
   double get total => quantity * unitCost;

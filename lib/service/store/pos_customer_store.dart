@@ -142,6 +142,60 @@ mixin PosCustomerStore on ChangeNotifier {
     return updated;
   }
 
+  /// Records a standalone debit (credit owed by the customer) without creating
+  /// a POS sale — useful for opening balances or manual credit entries.
+  Future<CustomerData?> recordDebtCharge({
+    required String customerId,
+    required double amount,
+    String note = '',
+    String recordedBy = '',
+  }) async {
+    final index =
+        _customers.indexWhere((customer) => customer.id == customerId);
+    if (index == -1) return null;
+    if (amount <= 0) return null;
+
+    final customer = _customers[index];
+    final updated = customer.copyWith(
+      debitBalance: customer.debitBalance + amount,
+    );
+    _customers[index] = updated;
+    await _database.upsertCustomer(
+      _customerToMap(updated),
+      _activeStoreId,
+    );
+
+    final cleanNote = note.trim();
+    final entry = DebitEntry.now(
+      id: 'DEB-${DateTime.now().microsecondsSinceEpoch}',
+      customerId: customer.id,
+      customerName: customer.name,
+      type: DebitType.charge,
+      amount: amount,
+      note: cleanNote.isEmpty ? 'Manual debit' : cleanNote,
+      orderId: null,
+      recordedBy: recordedBy.trim().isEmpty
+          ? (cloudApi?.user['name'] as String?) ?? ''
+          : recordedBy.trim(),
+    );
+    await _appendDebitEntry(entry);
+    unawaited(
+      recordAuditEvent(
+        module: AuditModule.customers,
+        action: 'debit.charge_recorded',
+        severity: AuditSeverity.warning,
+        entityType: 'Customer Debt',
+        entityId: customer.id,
+        entityLabel: customer.name,
+        summary:
+            'Recorded manual debit of ${amount.toStringAsFixed(0)} TSh for ${customer.name}',
+        beforeValues: {'Balance': customer.debitBalance.toStringAsFixed(2)},
+        afterValues: {'Balance': updated.debitBalance.toStringAsFixed(2)},
+      ),
+    );
+    return updated;
+  }
+
   Future<void> addCustomer(CustomerData customer) async {
     await _database.upsertCustomer(
       _customerToMap(customer),

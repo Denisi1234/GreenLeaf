@@ -329,17 +329,18 @@ Future<void> _createPosDatabaseTables(Database db, int version) async {
   ''');
   await db.execute('''
     CREATE TABLE staff_roles (
-      id TEXT PRIMARY KEY,
+      id TEXT NOT NULL,
       store_id TEXT NOT NULL,
       title TEXT NOT NULL,
       subtitle TEXT NOT NULL,
       permissions_json TEXT NOT NULL,
-      sort_order INTEGER NOT NULL
+      sort_order INTEGER NOT NULL,
+      PRIMARY KEY (id, store_id)
     )
   ''');
   await db.execute('''
     CREATE TABLE staff_members (
-      id TEXT PRIMARY KEY,
+      id TEXT NOT NULL,
       store_id TEXT NOT NULL,
       name TEXT NOT NULL,
       email TEXT NOT NULL,
@@ -362,7 +363,8 @@ Future<void> _createPosDatabaseTables(Database db, int version) async {
       notes TEXT NOT NULL DEFAULT '',
       avatar_path TEXT,
       status TEXT NOT NULL DEFAULT 'active',
-      updated_at TEXT NOT NULL DEFAULT ''
+      updated_at TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (id, store_id)
     )
   ''');
   await db.execute('''

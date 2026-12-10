@@ -100,7 +100,9 @@ class _SquareLoginScreenState extends State<SquareLoginScreen> {
     setState(() => _busy = false);
 
     if (ok) {
-      await store.markOnboardingComplete();
+      if (!store.hasCompletedOnboarding) {
+        await store.markOnboardingComplete();
+      }
       if (!mounted) return;
       showSqToast(
         context,
@@ -130,7 +132,12 @@ class _SquareLoginScreenState extends State<SquareLoginScreen> {
       backgroundColor: SqColors.canvas,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
+          padding: const EdgeInsets.fromLTRB(
+            SqSpace.xl,
+            SqSpace.xl,
+            SqSpace.xl,
+            SqSpace.xxxl,
+          ),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
@@ -144,6 +151,7 @@ class _SquareLoginScreenState extends State<SquareLoginScreen> {
                         if (widget.onBackToWelcome != null)
                           SqCircleButton(
                             icon: SqIcons.back,
+                            tooltip: sw ? 'Rudi' : 'Back',
                             onTap: _busy ? null : widget.onBackToWelcome,
                           ),
                         const Spacer(),
@@ -176,12 +184,12 @@ class _SquareLoginScreenState extends State<SquareLoginScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 28),
+                    const SizedBox(height: SqSpace.xxxl),
                     Text(
                       sw ? 'Ingia' : 'Sign in',
                       style: SqText.pageTitle.copyWith(fontSize: 28),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: SqSpace.xxl),
                     if (_error != null) ...[
                       Container(
                         padding: const EdgeInsets.all(12),
@@ -211,7 +219,7 @@ class _SquareLoginScreenState extends State<SquareLoginScreen> {
                       textInputAction: TextInputAction.next,
                       inputFormatters: [
                         FilteringTextInputFormatter.allow(
-                          RegExp(r'[a-zA-Z0-9._+\-\s]'),
+                          RegExp(r'[a-zA-Z0-9._+\-@\s]'),
                         ),
                       ],
                       onChanged: (_) {
@@ -229,7 +237,7 @@ class _SquareLoginScreenState extends State<SquareLoginScreen> {
                               ? 'Weka jina la mtumiaji au namba ya simu'
                               : 'Enter your username or phone number';
                         }
-                        if (text.contains('@')) {
+                        if (text.replaceFirst(RegExp(r'^@+'), '').contains('@')) {
                           return sw
                               ? 'Ingia kwa jina la mtumiaji au namba ya simu pekee'
                               : 'Sign in using username or phone number only';
@@ -237,12 +245,12 @@ class _SquareLoginScreenState extends State<SquareLoginScreen> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: SqSpace.lg),
                     Text(
                       strings.password.toUpperCase(),
                       style: SqText.sectionLabel,
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: SqSpace.sm),
                     TextFormField(
                       controller: _passwordCtrl,
                       enabled: !_busy,
@@ -258,6 +266,9 @@ class _SquareLoginScreenState extends State<SquareLoginScreen> {
                       decoration: InputDecoration(
                         hintText: strings.enterPassword,
                         suffixIcon: IconButton(
+                          tooltip: _obscure
+                              ? (sw ? 'Onyesha nenosiri' : 'Show password')
+                              : (sw ? 'Ficha nenosiri' : 'Hide password'),
                           onPressed: _busy
                               ? null
                               : () => setState(() => _obscure = !_obscure),
@@ -286,13 +297,13 @@ class _SquareLoginScreenState extends State<SquareLoginScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: SqSpace.xxl),
                     SqPrimaryPillButton(
                       label: strings.signIn,
                       busy: _busy,
                       onPressed: _submit,
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: SqSpace.md),
                     SqSecondaryPillButton(
                       label: sw ? 'Fungua akaunti mpya' : 'Create account',
                       onPressed: _busy ? null : widget.onCreateAccount,

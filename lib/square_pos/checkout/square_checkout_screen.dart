@@ -191,7 +191,7 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
     await store.toggleFavoriteProduct(code);
   }
 
-  Future<double?> _pickBulkPackQuantity(
+  Future<({double quantity, double? customPrice})?> _pickBulkPackQuantity(
     ProductItem product,
     double remaining,
   ) async {
@@ -203,8 +203,10 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
     final packName = product.packName?.trim().isNotEmpty == true
         ? product.packName!.trim()
         : (sw ? 'Pakiti' : 'Pack');
+    final packTotal = product.effectivePackPrice;
+    final packUnitPrice = product.effectivePackUnitPrice;
 
-    return showModalBottomSheet<double>(
+    return showModalBottomSheet<({double quantity, double? customPrice})>(
       context: context,
       backgroundColor: SqColors.surface,
       builder: (sheetCtx) => SafeArea(
@@ -220,21 +222,20 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
               subtitle: sw ? 'Uza kwa kipimo kimoja' : 'Sell single unit',
               trailingText: formatMoney(product.priceValue, currency),
               showChevron: true,
-              onTap: () => Navigator.of(sheetCtx).pop(1.0),
+              onTap: () => Navigator.of(sheetCtx)
+                  .pop((quantity: 1.0, customPrice: null)),
             ),
-            if (remaining + 0.0001 >= packSize)
+            if (!product.trackStock || remaining + 0.0001 >= packSize)
               SqRow(
                 minHeight: 60,
                 title: '1 $packName (${formatQuantity(packSize)} $unit)',
                 subtitle: sw ? 'Uza kwa pakiti/katoni' : 'Sell bulk pack',
-                trailingText: formatMoney(
-                  product.priceValue * packSize,
-                  currency,
-                ),
+                trailingText: formatMoney(packTotal, currency),
                 showChevron: true,
-                onTap: () => Navigator.of(sheetCtx).pop(packSize),
+                onTap: () => Navigator.of(sheetCtx)
+                    .pop((quantity: packSize, customPrice: packUnitPrice)),
               ),
-            if (remaining + 0.0001 >= packSize * 2)
+            if (!product.trackStock || remaining + 0.0001 >= packSize * 2)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 child: Wrap(
@@ -242,12 +243,17 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
                   runSpacing: 8,
                   children: [
                     for (final mult in const [2, 3, 5])
-                      if (remaining + 0.0001 >= packSize * mult)
+                      if (!product.trackStock ||
+                          remaining + 0.0001 >= packSize * mult)
                         SqFilterChip(
                           label: '$mult × $packName',
                           selected: false,
-                          onTap: () =>
-                              Navigator.of(sheetCtx).pop(packSize * mult),
+                          onTap: () => Navigator.of(sheetCtx).pop(
+                            (
+                              quantity: packSize * mult,
+                              customPrice: packUnitPrice,
+                            ),
+                          ),
                         ),
                   ],
                 ),
@@ -262,11 +268,47 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
   Future<void> _handleProductTap(ProductItem product) async {
     final store = context.read<PosLocalStore>();
     final sw = store.languageCode == 'sw';
+
+    if (product.isExpired) {
+      final expIso = formatExpiryDateIso(product.expiryDate!);
+      final proceed = await showSqConfirmSheet(
+        context,
+        title: sw ? 'Bidhaa imeisha muda!' : 'Item expired!',
+        message: sw
+            ? '${product.name} ilifika mwisho wa matumizi ($expIso). Bado unataka kuiuza?'
+            : '${product.name} expired on $expIso. Sell anyway?',
+        cancelLabel: sw ? 'Ghairi' : 'Cancel',
+        confirmLabel: sw ? 'Endelea' : 'Sell anyway',
+      );
+      if (!proceed || !mounted) return;
+    }
+
     final inCart = store.cartQuantityForProduct(product);
-    final remaining = roundQuantity(
-      store.availableStockForProduct(product) - inCart,
-    );
-    if (remaining <= 0) {
+    final remaining = product.isAmountOnly
+        ? roundQuantity(
+            store.availableStockForProduct(product) -
+                store.cartAmountForProduct(product),
+          )
+        : roundQuantity(store.availableStockForProduct(product) - inCart);
+
+    if (product.isAmountOnly) {
+      final amt = await SquareAmountSaleSheet.show(
+        context,
+        product: product,
+        remainingPool: remaining,
+      );
+      if (amt == null || !mounted) return;
+      final ok = store.addToCartQuantity(product, 1.0, customPrice: amt);
+      if (!ok) return;
+      HapticFeedback.lightImpact();
+      showSqToast(
+        context,
+        sw ? '${product.name} imeongezwa' : 'Added ${product.name}',
+      );
+      return;
+    }
+
+    if (product.trackStock && remaining <= 0) {
       await _handleOutOfStockTap(product);
       return;
     }
@@ -294,11 +336,15 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
 
     if (product.packSize != null &&
         product.packSize! > 1 &&
-        remaining + 0.0001 >= product.packSize!) {
-      final chosenQty = await _pickBulkPackQuantity(product, remaining);
-      if (chosenQty == null || !mounted) return;
+        (!product.trackStock || remaining + 0.0001 >= product.packSize!)) {
+      final chosen = await _pickBulkPackQuantity(product, remaining);
+      if (chosen == null || !mounted) return;
       HapticFeedback.lightImpact();
-      store.addToCartQuantity(product, chosenQty);
+      store.addToCartQuantity(
+        product,
+        chosen.quantity,
+        customPrice: chosen.customPrice,
+      );
       return;
     }
 
@@ -378,6 +424,102 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
         _discountLabel = null;
         _taxExempt = false;
       });
+    }
+  }
+
+  Future<void> _holdCurrentSale(BuildContext context, bool sw) async {
+    final held = await SquareSaveTicketSheet.show(
+      context,
+      initialCustomerName: _selectedCustomer,
+    );
+    if (held == null || !context.mounted) return;
+    setState(() {
+      _selectedCustomer = null;
+      _discountAmount = 0;
+      _discountLabel = null;
+      _taxExempt = false;
+    });
+    final label = held.customerName?.trim().isNotEmpty == true
+        ? held.customerName!.trim()
+        : held.id;
+    showSqToast(
+      context,
+      sw ? 'Tiketi imehifadhiwa ($label)' : 'Saved ticket ($label)',
+    );
+  }
+
+  Future<void> _openSavedBaskets(BuildContext context) async {
+    final resumed = await SquareSavedBasketsSheet.show(context);
+    if (resumed != null &&
+        resumed.customerName?.trim().isNotEmpty == true &&
+        context.mounted) {
+      setState(() => _selectedCustomer = resumed.customerName!.trim());
+    }
+  }
+
+  Future<void> _onHoldButtonTap(
+    BuildContext context,
+    PosLocalStore store,
+    bool hasCart,
+    bool sw,
+  ) async {
+    if (!hasCart) {
+      await _openSavedBaskets(context);
+      return;
+    }
+    if (store.suspendedSales.isEmpty) {
+      await _holdCurrentSale(context, sw);
+      return;
+    }
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: SqColors.surface,
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SqModalHeader(
+              title: sw ? 'Hifadhi & Makapu' : 'Hold & saved baskets',
+            ),
+            SqRow(
+              leading: Icon(
+                Icons.bookmark_add_outlined,
+                size: 20,
+                color: SqColors.ink,
+              ),
+              title:
+                  sw ? 'Hifadhi mauzo ya sasa (Hold)' : 'Hold current sale',
+              subtitle: sw
+                  ? 'Weka kapu hili pembeni umhudumie mwingine'
+                  : 'Pause this basket and start a new sale',
+              showChevron: true,
+              onTap: () => Navigator.of(sheetCtx).pop('hold'),
+            ),
+            SqRow(
+              leading: Icon(
+                Icons.bookmarks_outlined,
+                size: 20,
+                color: SqColors.ink,
+              ),
+              title:
+                  '${sw ? 'Makapu yaliyohifadhiwa' : 'Saved baskets'} (${store.suspendedSales.length})',
+              subtitle:
+                  sw ? 'Fungua na uendelee na mauzo' : 'Resume a held basket',
+              showDivider: false,
+              showChevron: true,
+              onTap: () => Navigator.of(sheetCtx).pop('held'),
+            ),
+            const SizedBox(height: SqSpace.sm),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted || choice == null) return;
+    if (choice == 'hold') {
+      await _holdCurrentSale(context, sw);
+    } else if (choice == 'held') {
+      await _openSavedBaskets(context);
     }
   }
 
@@ -475,9 +617,13 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       // Whisper-quiet Square hardware & register status strip
-                      InkWell(
-                        onTap: () => SquareRegisterStatusSheet.show(context),
-                        child: Container(
+                      Tooltip(
+                        message: sw
+                            ? 'Hali ya rejista, droo na printa'
+                            : 'Register shift, drawer & printer status',
+                        child: InkWell(
+                          onTap: () => SquareRegisterStatusSheet.show(context),
+                          child: Container(
                           height: 28,
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           alignment: Alignment.center,
@@ -519,6 +665,7 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
                           ),
                         ),
                       ),
+                      ),
                       SqModeTabs(
                         tabs: [
                           sw ? 'Orodha' : 'Library',
@@ -541,6 +688,24 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
                               ),
                               const SizedBox(width: 6),
                             ],
+                            SqTileButton(
+                              icon: Icons.bookmark_border_rounded,
+                              badgeCount: store.suspendedSales.length,
+                              tooltip: hasCart
+                                  ? (sw
+                                      ? 'Hifadhi mauzo (Hold) / Makapu'
+                                      : 'Hold sale / Saved baskets')
+                                  : (sw
+                                      ? 'Makapu yaliyohifadhiwa'
+                                      : 'Saved baskets'),
+                              onTap: () => _onHoldButtonTap(
+                                context,
+                                store,
+                                hasCart,
+                                sw,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
                             Stack(
                               clipBehavior: Clip.none,
                               children: [
@@ -553,6 +718,8 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
                                         BorderRadius.circular(SqRadius.md),
                                     clipBehavior: Clip.antiAlias,
                                     child: PopupMenuButton<String>(
+                                      tooltip:
+                                          sw ? 'Chaguo zaidi' : 'More options',
                                       padding: EdgeInsets.zero,
                                       icon: Icon(
                                         SqIcons.overflow,
@@ -565,48 +732,9 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
                                             context,
                                           );
                                         } else if (val == 'hold') {
-                                          final held =
-                                              await SquareSaveTicketSheet.show(
-                                            context,
-                                            initialCustomerName:
-                                                _selectedCustomer,
-                                          );
-                                          if (held != null && context.mounted) {
-                                            setState(() {
-                                              _selectedCustomer = null;
-                                              _discountAmount = 0;
-                                              _discountLabel = null;
-                                              _taxExempt = false;
-                                            });
-                                            final label = held.customerName
-                                                        ?.trim()
-                                                        .isNotEmpty ==
-                                                    true
-                                                ? held.customerName!.trim()
-                                                : held.id;
-                                            showSqToast(
-                                              context,
-                                              sw
-                                                  ? 'Tiketi imehifadhiwa ($label)'
-                                                  : 'Saved ticket ($label)',
-                                            );
-                                          }
+                                          await _holdCurrentSale(context, sw);
                                         } else if (val == 'held') {
-                                          final resumed =
-                                              await SquareSavedBasketsSheet.show(
-                                            context,
-                                          );
-                                          if (resumed != null &&
-                                              resumed.customerName
-                                                      ?.trim()
-                                                      .isNotEmpty ==
-                                                  true &&
-                                              mounted) {
-                                            setState(() {
-                                              _selectedCustomer =
-                                                  resumed.customerName!.trim();
-                                            });
-                                          }
+                                          await _openSavedBaskets(context);
                                         } else if (val == 'clear') {
                                           await store.clearCart();
                                           if (mounted) {
@@ -805,7 +933,7 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
                             ),
                             if (categories.length > 1) ...[
                               SizedBox(
-                                height: 44,
+                                height: SqSize.chipBarHeight,
                                 child: ListView.separated(
                                   scrollDirection: Axis.horizontal,
                                   padding: const EdgeInsets.fromLTRB(
@@ -839,10 +967,16 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
                               child: products.isEmpty
                                   ? Center(
                                       child: SingleChildScrollView(
-                                        padding: const EdgeInsets.all(20),
+                                        padding: const EdgeInsets.all(SqSpace.xl),
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
+                                            Icon(
+                                              SqIcons.items,
+                                              size: 38,
+                                              color: SqColors.inkMuted,
+                                            ),
+                                            const SizedBox(height: SqSpace.md),
                                             Text(
                                               store.products.isEmpty
                                                   ? (sw
@@ -857,7 +991,16 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
                                                         : 'No favorites yet'),
                                               style: SqText.modalTitle,
                                             ),
-                                            if (favorites &&
+                                            if (store.products.isEmpty) ...[
+                                              const SizedBox(height: SqSpace.sm),
+                                              Text(
+                                                sw
+                                                    ? 'Orodha ya duka hili haina bidhaa bado. Ongeza bidhaa ya kwanza au tumia Kikokotoo kuuza.'
+                                                    : 'Your store catalog is empty. Add your first product or switch to Keypad for custom amount sales.',
+                                                textAlign: TextAlign.center,
+                                                style: SqText.rowSubtitle,
+                                              ),
+                                            ] else if (favorites &&
                                                 !hasFilter &&
                                                 store.products.isNotEmpty)
                                               Padding(
@@ -872,15 +1015,15 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
                                                   style: SqText.rowSubtitle,
                                                 ),
                                               ),
+                                            const SizedBox(height: SqSpace.lg),
                                             if (store.products.isEmpty &&
                                                 widget.onOpenItems != null)
-                                              TextButton(
+                                              SqPrimaryPillButton(
+                                                height: SqSize.controlHeight,
+                                                label: sw
+                                                    ? 'Ongeza bidhaa ya kwanza'
+                                                    : 'Add your first product',
                                                 onPressed: widget.onOpenItems,
-                                                child: Text(
-                                                  sw
-                                                      ? 'Simamia bidhaa'
-                                                      : 'Manage items',
-                                                ),
                                               )
                                             else if (hasFilter)
                                               TextButton(

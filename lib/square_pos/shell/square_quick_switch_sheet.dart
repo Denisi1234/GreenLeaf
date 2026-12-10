@@ -7,6 +7,7 @@ import '../../service/pos_local_store.dart';
 import '../../service/thermal_printer_service.dart';
 import '../core/square_core.dart';
 import '../more/square_cash_drawer_screen.dart';
+import '../more/square_team_screen.dart';
 import '../receipt/square_receipt_preview_screen.dart';
 
 /// Fast Square-style cashier switcher & register PIN lock sheet.
@@ -132,9 +133,29 @@ class _SquareQuickSwitchSheetState extends State<SquareQuickSwitchSheet> {
     SqThemeScope.watch(context);
     final store = context.watch<PosLocalStore>();
     final sw = store.languageCode == 'sw';
-    final activeStaff =
-        store.staffMembers.where((s) => s.isActive).toList();
-    final currentId = store.currentUser?.id;
+    final currentMember = store.currentUser;
+    final currentRole = currentMember == null
+        ? null
+        : store.staffRoleById(currentMember.roleId);
+    final isCurrentAdmin = (currentRole?.isOwnerAdmin ?? false) ||
+        store.hasPermission('System Settings');
+    final activeStaff = store.staffMembers.where((s) {
+      if (!s.isActive) return false;
+      final role = store.staffRoleById(s.roleId);
+      final targetIsPrivileged = (role?.isOwnerAdmin ?? false) ||
+          (role?.permissions.contains('Manage Staff') ?? false) ||
+          (role?.permissions.contains('System Settings') ?? false);
+      // Admins stay in the Admin interface (never switch into cashier views).
+      if (isCurrentAdmin) {
+        return s.id == currentMember?.id || targetIsPrivileged;
+      }
+      // Cashiers cannot 1-tap switch into an Admin without PIN protection.
+      if (targetIsPrivileged && !store.hasStaffPin(s.id)) {
+        return false;
+      }
+      return true;
+    }).toList();
+    final currentId = currentMember?.id;
 
     if (_pinTarget != null || _directPinMode) {
       final title = _pinTarget != null
@@ -266,15 +287,42 @@ class _SquareQuickSwitchSheetState extends State<SquareQuickSwitchSheet> {
                 : null,
           ),
           Flexible(
-            child: activeStaff.isEmpty
+            child: (activeStaff.isEmpty ||
+                    (isCurrentAdmin && activeStaff.length <= 1))
                 ? Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      sw
-                          ? 'Hakuna wahudumu walioongezwa bado. Ongeza kupitia Timu.'
-                          : 'No active team members yet. Add staff from Team.',
-                      style: SqText.rowSubtitle,
-                      textAlign: TextAlign.center,
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          isCurrentAdmin
+                              ? (sw
+                                  ? 'Msimamizi anabaki kwenye muonekano wa Admin. Tazama zamu na mauzo ya wafanyakazi kupitia Timu.'
+                                  : 'Admin accounts stay in the Admin view. Inspect employee shifts and sales from Team.')
+                              : (sw
+                                  ? 'Hakuna wahudumu wengine wanaopatikana hapa.'
+                                  : 'No other eligible team members to switch to here.'),
+                          style: SqText.rowSubtitle,
+                          textAlign: TextAlign.center,
+                        ),
+                        if (isCurrentAdmin &&
+                            store.hasPermission('Manage Staff')) ...[
+                          const SizedBox(height: 12),
+                          SqSecondaryPillButton(
+                            label: sw
+                                ? 'Tazama Timu na Wafanyakazi'
+                                : 'View Team & Employees',
+                            onPressed: () {
+                              Navigator.of(context).pop(false);
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const SquareTeamScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ],
                     ),
                   )
                 : ListView.builder(
@@ -443,7 +491,8 @@ class SquareBranchSwitcherSheet extends StatelessWidget {
     SqThemeScope.watch(context);
     final store = context.watch<PosLocalStore>();
     final sw = store.languageCode == 'sw';
-    final locations = store.stores;
+    final locations =
+        store.canSwitchStores ? store.stores : [store.activeStore];
 
     return SafeArea(
       top: false,
@@ -675,21 +724,41 @@ class SquareRegisterStatusSheet extends StatelessWidget {
                     );
                   },
                 ),
-                SqRow(
-                  leading: Icon(
-                    SqIcons.staff,
-                    size: 20,
-                    color: SqColors.ink,
-                  ),
-                  title: sw ? 'Mhudumu' : 'Cashier',
-                  subtitle: cashierName,
-                  showChevron: true,
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    SquareQuickSwitchSheet.show(context);
+                Builder(
+                  builder: (context) {
+                    final currentMember = store.currentUser;
+                    final currentRole = currentMember == null
+                        ? null
+                        : store.staffRoleById(currentMember.roleId);
+                    final isCurrentAdmin = (currentRole?.isOwnerAdmin ?? false) ||
+                        store.hasPermission('System Settings');
+                    return SqRow(
+                      leading: Icon(
+                        SqIcons.staff,
+                        size: 20,
+                        color: SqColors.ink,
+                      ),
+                      title: isCurrentAdmin
+                          ? (sw ? 'Msimamizi / Timu' : 'Admin / Team')
+                          : (sw ? 'Mhudumu' : 'Cashier'),
+                      subtitle: cashierName,
+                      showChevron: true,
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        if (isCurrentAdmin && store.hasPermission('Manage Staff')) {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const SquareTeamScreen(),
+                            ),
+                          );
+                        } else {
+                          SquareQuickSwitchSheet.show(context);
+                        }
+                      },
+                    );
                   },
                 ),
-                if (store.stores.length > 1)
+                if (store.stores.length > 1 && store.canSwitchStores)
                   SqRow(
                     leading: Icon(
                       SqIcons.store,

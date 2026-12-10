@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../service/pos_local_store.dart';
+import '../../service/pos_order_models.dart';
+import '../../utils/currency_formatter.dart';
 import '../core/square_core.dart';
+import '../transactions/square_transaction_detail_screen.dart';
 
 /// Brand-new 100% Square POS Mobile Team & Roles screen.
 /// Replaces legacy StaffManagementPage, AddEditStaffPage, StaffMemberDetailsPage, RoleDetailsPage.
@@ -91,6 +95,22 @@ class _SquareTeamScreenState extends State<SquareTeamScreen> {
             ),
             Divider(height: 1, thickness: 1, color: SqColors.divider),
             SqRow(
+              leading: Icon(Icons.insights_outlined,
+                  size: 20, color: SqColors.ink),
+              title: sw
+                  ? 'Tazama zamu, mauzo na shughuli'
+                  : 'View shifts, sales & activity',
+              showChevron: true,
+              onTap: () {
+                Navigator.of(ctx).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SquareStaffActivityScreen(member: member),
+                  ),
+                );
+              },
+            ),
+            SqRow(
               leading: Icon(Icons.edit_outlined,
                   size: 20, color: SqColors.ink),
               title: sw ? 'Hariri taarifa' : 'Edit member',
@@ -150,47 +170,16 @@ class _SquareTeamScreenState extends State<SquareTeamScreen> {
     StaffMemberData member,
   ) async {
     final sw = store.languageCode == 'sw';
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: SqColors.surface,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SqDragHandle(),
-              const SizedBox(height: 14),
-              Text(
-                sw ? 'Ondoa mfanyakazi?' : 'Remove team member?',
-                style: SqText.modalTitle,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                sw
-                    ? 'Ondoa ${member.name} kwenye duka hili? Hatua hii haiwezi kutenduliwa.'
-                    : 'Remove ${member.name} from this store? This cannot be undone.',
-                style: SqText.rowSubtitle,
-              ),
-              const SizedBox(height: 20),
-              SqPrimaryPillButton(
-                label: sw ? 'Ondoa' : 'Remove',
-                backgroundColor: SqColors.negativeFg,
-                onPressed: () => Navigator.of(ctx).pop(true),
-              ),
-              const SizedBox(height: 10),
-              SqSecondaryPillButton(
-                label: sw ? 'Ghairi' : 'Cancel',
-                onPressed: () => Navigator.of(ctx).pop(false),
-              ),
-            ],
-          ),
-        ),
-      ),
+    final confirmed = await showSqConfirmSheet(
+      context,
+      title: sw ? 'Ondoa mfanyakazi?' : 'Remove team member?',
+      message: sw
+          ? 'Ondoa ${member.name} kwenye duka hili? Hatua hii haiwezi kutenduliwa.'
+          : 'Remove ${member.name} from this store? This cannot be undone.',
+      cancelLabel: sw ? 'Ghairi' : 'Cancel',
+      confirmLabel: sw ? 'Ondoa' : 'Remove',
     );
-    if (confirmed == true && mounted) {
+    if (confirmed && mounted) {
       await store.deleteStaffMember(member.id);
       if (mounted) {
         showSqToast(
@@ -229,6 +218,7 @@ class _SquareTeamScreenState extends State<SquareTeamScreen> {
         children: [
           SqTopBar(
             title: sw ? 'Timu' : 'Team',
+            subtitle: store.stores.length > 1 ? store.activeStoreName : null,
             showBack: true,
             showDivider: false,
             actions: [
@@ -644,7 +634,10 @@ class _SquareTeamMemberFormScreenState
     final sw = store.languageCode == 'sw';
 
     final name = _nameCtrl.text.trim();
-    final username = _usernameCtrl.text.trim();
+    final username = _usernameCtrl.text
+        .trim()
+        .replaceFirst(RegExp(r'^@+'), '')
+        .replaceAll(RegExp(r'\s+'), '');
     final password = _passwordCtrl.text;
 
     if (name.isEmpty) {
@@ -772,6 +765,7 @@ class _SquareTeamMemberFormScreenState
             title: _isEdit
                 ? (sw ? 'Hariri mfanyakazi' : 'Edit team member')
                 : (sw ? 'Ongeza mfanyakazi' : 'Add team member'),
+            subtitle: store.stores.length > 1 ? store.activeStoreName : null,
             actionLabel: _saving
                 ? (sw ? 'Inahifadhi…' : 'Saving…')
                 : (sw ? 'Hifadhi' : 'Save'),
@@ -1010,6 +1004,269 @@ class _DetailLine extends StatelessWidget {
           ),
           Expanded(
             child: Text(value, style: SqText.rowTitle),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Read-only employee performance, shift history, sales & audit trail inspector
+/// so Admins can monitor any cashier/employee without leaving the Admin UI.
+class SquareStaffActivityScreen extends StatelessWidget {
+  const SquareStaffActivityScreen({super.key, required this.member});
+
+  final StaffMemberData member;
+
+  @override
+  Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
+    final store = context.watch<PosLocalStore>();
+    final sw = store.languageCode == 'sw';
+    final currency = store.profile.currency;
+    final role = store.staffRoleById(member.roleId);
+    final permissions = role?.permissions ?? const <String>[];
+    final targetName = member.name.trim().toLowerCase();
+
+    final orders = store.orders
+        .where((o) =>
+            !o.isReversed && o.cashierName.trim().toLowerCase() == targetName)
+        .toList();
+    final salesTotal =
+        orders.fold<double>(0, (sum, o) => sum + o.total);
+
+    final shifts = store.registerShifts
+        .where((s) =>
+            s.openedBy.trim().toLowerCase() == targetName ||
+            s.closedBy.trim().toLowerCase() == targetName)
+        .toList();
+
+    final logs = store.auditLogs
+        .where((e) =>
+            e.actorId == member.id ||
+            e.actorName.trim().toLowerCase() == targetName)
+        .take(25)
+        .toList();
+
+    final fmt = DateFormat('MMM d, HH:mm');
+
+    return Scaffold(
+      backgroundColor: SqColors.canvas,
+      body: Column(
+        children: [
+          SqTopBar(
+            title: member.name,
+            showBack: true,
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 32),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  color: SqColors.surfaceSubtle,
+                  child: Row(
+                    children: [
+                      SqAvatar(name: member.name, size: 46),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              member.name,
+                              style: SqText.rowTitle.copyWith(
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              [
+                                if (role != null) role.title,
+                                if (member.username.trim().isNotEmpty)
+                                  '@${member.username.trim()}',
+                              ].join(' · '),
+                              style: SqText.rowSubtitle,
+                            ),
+                          ],
+                        ),
+                      ),
+                      SqStatusPill(
+                        label: member.status.localized(sw),
+                        tone: member.isActive
+                            ? SqTone.positive
+                            : SqTone.neutral,
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, thickness: 1, color: SqColors.divider),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _ActivityStatBox(
+                          label: sw ? 'MAUZO' : 'SALES',
+                          value: formatMoney(salesTotal, currency),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _ActivityStatBox(
+                          label: sw ? 'ODA' : 'ORDERS',
+                          value: '${orders.length}',
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _ActivityStatBox(
+                          label: sw ? 'ZAMU' : 'SHIFTS',
+                          value: '${shifts.length}',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SqSectionHeader(
+                  title: sw ? 'RUHUSA ZA NAFASI' : 'ROLE PERMISSIONS',
+                  subtleBackground: true,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                  child: permissions.isEmpty
+                      ? Text(
+                          sw
+                              ? 'Hakuna ruhusa za ziada zilizowekwa'
+                              : 'No permissions assigned',
+                          style: SqText.rowSubtitle,
+                        )
+                      : Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final perm in permissions)
+                              SqStatusPill(label: perm),
+                          ],
+                        ),
+                ),
+                SqSectionHeader(
+                  title: sw
+                      ? 'ZAMU ZA REJISTA (${shifts.length})'
+                      : 'REGISTER SHIFTS (${shifts.length})',
+                  subtleBackground: true,
+                ),
+                if (shifts.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      sw ? 'Hakuna zamu zilizorekodiwa' : 'No shifts recorded yet',
+                      style: SqText.rowSubtitle,
+                    ),
+                  )
+                else
+                  for (final s in shifts.take(10))
+                    SqRow(
+                      minHeight: 58,
+                      title: s.register,
+                      subtitle:
+                          '${fmt.format(s.openedAt.toLocal())}${s.closedAt != null ? ' – ${fmt.format(s.closedAt!.toLocal())}' : ''}',
+                      trailing: SqStatusPill(
+                        label: s.status.localized(sw),
+                        tone: s.isOpen ? SqTone.positive : SqTone.neutral,
+                      ),
+                    ),
+                SqSectionHeader(
+                  title: sw
+                      ? 'MAUZO YA MHUDUMU (${orders.length})'
+                      : 'SALES PROCESSED (${orders.length})',
+                  subtleBackground: true,
+                ),
+                if (orders.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      sw
+                          ? 'Hakuna mauzo yaliyokamilishwa bado'
+                          : 'No completed sales yet',
+                      style: SqText.rowSubtitle,
+                    ),
+                  )
+                else
+                  for (final CompletedOrder order in orders.take(20))
+                    SqRow(
+                      minHeight: 58,
+                      title: order.id,
+                      subtitle: '${order.date} · ${order.time} · ${order.paymentMethod}',
+                      trailingText: formatMoney(order.total, currency),
+                      showChevron: true,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              SquareTransactionDetailScreen(order: order),
+                        ),
+                      ),
+                    ),
+                SqSectionHeader(
+                  title: sw
+                      ? 'KUMBUKUMBU ZA SHUGHULI (${logs.length})'
+                      : 'RECENT ACTIVITY (${logs.length})',
+                  subtleBackground: true,
+                ),
+                if (logs.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      sw
+                          ? 'Hakuna kumbukumbu za shughuli bado'
+                          : 'No activity recorded yet',
+                      style: SqText.rowSubtitle,
+                    ),
+                  )
+                else
+                  for (final entry in logs)
+                    SqRow(
+                      minHeight: 58,
+                      title: entry.actionTitle(sw),
+                      subtitle:
+                          '${fmt.format(entry.timestamp.toLocal())} · ${entry.summary}',
+                      subtitleMaxLines: 2,
+                    ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActivityStatBox extends StatelessWidget {
+  const _ActivityStatBox({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: SqColors.surfaceSubtle,
+        borderRadius: BorderRadius.circular(SqRadius.md),
+        border: Border.all(color: SqColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: SqText.sectionLabel.copyWith(fontSize: 10)),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: SqText.rowTitle.copyWith(fontWeight: FontWeight.w700),
           ),
         ],
       ),

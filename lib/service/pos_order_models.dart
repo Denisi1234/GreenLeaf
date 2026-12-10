@@ -19,6 +19,7 @@ class CompletedOrder {
     this.customerName,
     this.discountAmount,
     this.discountLabel,
+    this.taxExempt = false,
   });
 
   final String id;
@@ -36,6 +37,54 @@ class CompletedOrder {
   final String? customerName;
   final double? discountAmount;
   final String? discountLabel;
+  final bool taxExempt;
+
+  Map<String, Object?> toCheckoutMap() => {
+        'id': id,
+        'date_time': dateTime,
+        'date_label': date,
+        'time_label': time,
+        'total': total,
+        'status': status,
+        'cashier_name': cashierName,
+        'register_name': register,
+        'payment_method': paymentMethod,
+        'cash_tendered': cashTendered,
+        'change_due': changeDue,
+        'customer_name': customerName,
+        'discount_amount': discountAmount,
+        'discount_label': discountLabel,
+        'tax_exempt': taxExempt,
+        'lines': [
+          for (final line in lines)
+            {
+              'item_code': line.itemCode,
+              'item_category': line.itemCategory,
+              'item_name': line.itemName,
+              'item_size': line.itemSize,
+              'quantity': line.quantity,
+              'unit_price': line.unitPrice,
+              'unit_price_value': line.unitPriceValue,
+              'unit_cost': line.unitCost,
+              if (line.discountPercent > 0) 'discount_percent': line.discountPercent,
+              'art_type': line.artType.name,
+              'image_path': line.imagePath,
+              'item_unit': line.unit,
+            },
+        ],
+      };
+
+  Map<String, Object?> creditEntry(String customerId) => {
+        'id': 'DEB-$id',
+        'customer_id': customerId,
+        'customer_name': customerName,
+        'type': 'charge',
+        'amount': parseSplitTenderAmounts(paymentMethod, total).credit,
+        'order_id': id,
+        'note': 'Credit sale $id',
+        'recorded_by': cashierName,
+        'created_at': dateTime,
+      };
 
   /// Receipt reference printed on customer copies (the order id).
   String get receiptNo => id;
@@ -74,6 +123,7 @@ class CompletedOrder {
       cashTendered: cashTendered ?? this.cashTendered,
       changeDue: changeDue ?? this.changeDue,
       lines: lines ?? this.lines,
+      taxExempt: taxExempt,
       customerName: customerName ?? this.customerName,
       discountAmount: discountAmount ?? this.discountAmount,
       discountLabel: discountLabel ?? this.discountLabel,
@@ -148,6 +198,7 @@ class OrderLine {
     required this.imagePath,
     this.unitCost,
     this.unit = 'Pcs',
+    this.discountPercent = 0,
   });
 
   final String? itemCode;
@@ -157,6 +208,7 @@ class OrderLine {
   final double quantity;
   final String unitPrice;
   final double unitPriceValue;
+  final double discountPercent;
   final ProductArtType artType;
   final String? imagePath;
   final double? unitCost;

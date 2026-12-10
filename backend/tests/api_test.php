@@ -214,6 +214,7 @@ $fractionalSale = [
     'id' => 'ORDER-FRAC-1', 'date_time' => gmdate('c'), 'date_label' => '2026-11-21',
     'time_label' => '12:00', 'cashier_name' => 'Owner', 'register_name' => 'Till 1',
     'total' => 800, 'cash_tendered' => 1000, 'change_due' => 200, 'payment_method' => 'Cash',
+    'tax_exempt' => true,
     'lines' => [[
         'item_code' => 'P-SUGAR', 'item_name' => 'Sukari', 'item_category' => 'Groceries',
         'item_size' => 'per kg', 'item_unit' => 'kg', 'quantity' => 0.25, 'unit_price' => '3200.00',

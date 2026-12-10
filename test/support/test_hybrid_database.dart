@@ -42,6 +42,7 @@ class FakePhpApiClient extends PhpApiClient {
 
   Map<String, List<Map<String, Object?>>> rowsByResource =
       <String, List<Map<String, Object?>>>{};
+  Map<String, int> rowStatusByResource = <String, int>{};
 
   int replaceFailures = 0;
   int replaceFailStatus = 409;
@@ -55,6 +56,10 @@ class FakePhpApiClient extends PhpApiClient {
   @override
   Future<List<Map<String, Object?>>> rows(String resource) async {
     rowRequests.add(resource);
+    final status = rowStatusByResource[resource];
+    if (status != null && status >= 400) {
+      throw ApiException('simulated rows error ($resource)', status);
+    }
     return rowsByResource[resource] ?? const <Map<String, Object?>>[];
   }
 

@@ -10,7 +10,7 @@ class StaffCredentials {
   const StaffCredentials._();
 
   static const String _schemePrefix = 'pbkdf2_sha256';
-  static const int defaultIterations = 50000;
+  static const int defaultIterations = 10000;
   static const int _derivedKeyLength = 32;
 
   static ({String hash, String salt}) hashPassword(String password) {

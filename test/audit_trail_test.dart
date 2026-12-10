@@ -417,15 +417,19 @@ void main() {
       await tester.pumpWidget(wrapApp(const SquareSettingsScreen()));
       await tester.pumpAndSettle();
 
-      final tile = find.text('Audit Trail');
+      final securityTile = find.text('Security & Audit');
       await tester.scrollUntilVisible(
-        tile,
+        securityTile,
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.ensureVisible(tile);
+      await tester.ensureVisible(securityTile);
       await tester.pumpAndSettle();
-      await tester.tap(tile);
+      await tester.tap(securityTile);
+      await tester.pumpAndSettle();
+
+      final auditTile = find.text('Audit Trail');
+      await tester.tap(auditTile);
       await tester.pumpAndSettle();
 
       expect(find.byType(SquareActivityLogScreen), findsOneWidget);

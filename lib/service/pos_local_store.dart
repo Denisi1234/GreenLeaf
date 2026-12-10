@@ -7,7 +7,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_strings.dart';
-import '../ui/business_category_config.dart';
 import '../ui/models/product_item.dart';
 import '../ui/models/customer_data.dart';
 import '../ui/products/inventory_product_item.dart';
@@ -31,7 +30,6 @@ import 'app_notification_service.dart';
 import 'tax_settings.dart';
 import 'daily_sales_report_service.dart';
 import 'pos_suspended_sale_model.dart';
-import 'package:aza_pos/ui/models/capability.dart';
 import 'staff_credentials.dart';
 import 'models/staff_models.dart';
 import 'services/accounting_service.dart';
@@ -104,7 +102,8 @@ class PosLocalStore extends ChangeNotifier
         PosCartInventoryStore,
         PosCheckoutStore {
   PosLocalStore({PosLocalDatabase? database})
-      : _localDatabase = database ?? PosLocalDatabase.instance {
+      : _hasInjectedDatabase = database != null,
+        _localDatabase = database ?? PosLocalDatabase.instance {
     _authService = AuthService(this);
     _salesService = SalesService(this);
     _inventoryService = InventoryService(this);
@@ -133,6 +132,8 @@ class PosLocalStore extends ChangeNotifier
   @override
   bool _disposed = false;
 
+  @override
+  final bool _hasInjectedDatabase;
   final PosLocalDatabase _localDatabase;
   @override
   PosLocalDatabase get _database => _cloudApi ?? _localDatabase;
@@ -178,6 +179,7 @@ class PosLocalStore extends ChangeNotifier
   Timer? _midnightRefreshTimer;
   Timer? _dailySmsTimer;
   Timer? _autoSyncTimer;
+  Timer? _autoBackupTimer;
 
   @override
   String _languageCode = _defaultLanguageCode;
@@ -187,6 +189,10 @@ class PosLocalStore extends ChangeNotifier
   bool _isLoggedIn = false;
   @override
   String? _currentUserId;
+  @override
+  StaffMemberData? _authenticatedUser;
+  @override
+  StaffRoleData? _authenticatedRole;
   @override
   String? _lastAuthError;
 
@@ -212,12 +218,12 @@ class PosLocalStore extends ChangeNotifier
   bool _reloading = false;
 
   @override
-  Future<void> reloadFromLocal() async {
+  Future<void> reloadFromLocal({bool preserveCart = true}) async {
     if (_reloading) return;
     _reloading = true;
     _isInitialized = false;
     try {
-      await initialize();
+      await initialize(preserveCart: preserveCart);
     } finally {
       _reloading = false;
     }
@@ -253,17 +259,40 @@ class PosLocalStore extends ChangeNotifier
     await reloadFromLocal();
   }
 
+  @override
   bool get isLoggedIn =>
       (cloudApi?.token != null && cloudApi!.token!.isNotEmpty) || _isLoggedIn;
+  bool get isCurrentUserAdmin {
+    final user = currentUser;
+    if (user == null) {
+      final api = cloudApi;
+      if (api != null && api.token != null && api.token!.isNotEmpty) {
+        return api.isOwner || api.can('System Settings');
+      }
+      return _authenticatedRole?.isOwnerAdmin ??
+          (!_isLoggedIn || _staffMembers.isEmpty);
+    }
+    final role = staffRoleById(user.roleId) ?? _authenticatedRole;
+    return (role?.isOwnerAdmin ?? false) ||
+        (role?.permissions.contains('System Settings') ?? false);
+  }
+
+  @override
+  bool get canSwitchStores =>
+      !isLoggedIn || isCurrentUserAdmin || hasPermission('System Settings');
   @override
   String? get currentUserId =>
       cloudApi?.user['id'] as String? ?? _currentUserId;
   @override
   StaffMemberData? get currentUser {
-    final id = _currentUserId;
-    if (id == null) return null;
+    final id = _currentUserId ?? currentUserId;
+    if (id == null || id.isEmpty) return null;
     for (final member in _staffMembers) {
-      if (member.id == id) return member;
+      if (member.id == id || member.id == 'staff-$id') return member;
+    }
+    final cached = _authenticatedUser;
+    if (cached != null && (cached.id == id || cached.id == 'staff-$id')) {
+      return cached;
     }
     return null;
   }
@@ -271,8 +300,19 @@ class PosLocalStore extends ChangeNotifier
   @override
   bool hasPermission(String permission) {
     final user = currentUser;
-    if (user == null) return true;
-    final role = staffRoleById(user.roleId);
+    if (user == null) {
+      final api = cloudApi;
+      if (api != null && api.token != null && api.token!.isNotEmpty) {
+        return api.can(permission);
+      }
+      if (_authenticatedRole?.isOwnerAdmin == true) return true;
+      // Fail closed if a local session is active with configured staff accounts
+      // but no matching user profile exists; preserve true only during
+      // pre-staff setup or unauthenticated test fixtures.
+      if (_isLoggedIn && _staffMembers.isNotEmpty) return false;
+      return true;
+    }
+    final role = staffRoleById(user.roleId) ?? _authenticatedRole;
     if (role == null) return false;
     // Owner/admin roles always have full access to every feature.
     if (role.isOwnerAdmin) return true;
@@ -295,6 +335,7 @@ class PosLocalStore extends ChangeNotifier
       if (db is PosHybridDatabase) {
         unawaited(db.syncNow(pull: false));
       }
+      _autoBackupTimer?.cancel();
       unawaited(writeAutoBackupSnapshot());
     } else if (state == AppLifecycleState.resumed) {
       final db = _cloudApi ?? _database;
@@ -306,10 +347,23 @@ class PosLocalStore extends ChangeNotifier
     }
   }
 
+  /// Schedules a debounced local JSON snapshot so rapid checkouts stay
+  /// instant on the UI thread while still persisting backups shortly after.
+  @override
+  void scheduleAutoBackup() {
+    if (_disposed || !_isInitialized) return;
+    _autoBackupTimer?.cancel();
+    _autoBackupTimer = Timer(const Duration(seconds: 2), () {
+      unawaited(writeAutoBackupSnapshot());
+    });
+  }
+
   /// Writes an automatic JSON snapshot of all shop records to the device's
   /// application documents folder so nothing is ever lost even on unexpected crash.
   @override
   Future<void> writeAutoBackupSnapshot() async {
+    _autoBackupTimer?.cancel();
+    _autoBackupTimer = null;
     if (_disposed || !_isInitialized) return;
     try {
       final directory = await getApplicationDocumentsDirectory();
@@ -391,6 +445,7 @@ class PosLocalStore extends ChangeNotifier
     _midnightRefreshTimer?.cancel();
     _dailySmsTimer?.cancel();
     _autoSyncTimer?.cancel();
+    _autoBackupTimer?.cancel();
     _cloudApi?.dispose();
     super.dispose();
   }
@@ -400,30 +455,41 @@ class PosLocalStore extends ChangeNotifier
   }
 
   @override
-  Future<void> initialize() async {
+  Future<void> initialize({bool preserveCart = false}) async {
     if (_isInitialized) return;
 
     await _loadUiConfig();
     await _ensureStoresLoaded();
 
     // If a saved cloud session exists, restore the cloud API so the app
-    // can sync with the shared backend automatically â€” no user action needed.
-    // If no session exists yet, initialize the default PhpApiClient so the app
-    // is ready to authenticate and sync with the cloud server seamlessly.
+    // can sync with the shared backend automatically — no user action needed.
+    // Reuse an existing PosHybridDatabase when endpoint & token match so
+    // revision/version tracking is preserved across background reloads.
     final session = await _database.loadSyncSession();
+    final existingCloud = _cloudApi;
     if (session != null) {
       final endpoint = session['endpoint'] as String?;
       final token = session['token'] as String?;
       if (endpoint != null && token != null && endpoint.isNotEmpty) {
-        final api = PhpApiClient(endpoint);
-        api.restoreSession(
-          token: token,
-          user: jsonDecode(session['user_json'] as String? ?? '{}')
-              as Map<String, dynamic>,
-        );
-        _cloudApi = PosHybridDatabase(api);
+        final sameCloud = existingCloud != null &&
+            existingCloud.api.baseUrl == PhpApiClient(endpoint).baseUrl &&
+            existingCloud.api.token == token;
+        if (!sameCloud) {
+          existingCloud?.dispose();
+          final api = PhpApiClient(endpoint);
+          api.restoreSession(
+            token: token,
+            user: jsonDecode(session['user_json'] as String? ?? '{}')
+                as Map<String, dynamic>,
+          );
+          _cloudApi = PosHybridDatabase(api);
+        }
       }
-    } else {
+    } else if (!_hasInjectedDatabase &&
+        (existingCloud == null ||
+            (existingCloud.api.token != null &&
+                existingCloud.api.token!.isNotEmpty))) {
+      existingCloud?.dispose();
       final api = PhpApiClient();
       _cloudApi = PosHybridDatabase(api);
     }
@@ -433,7 +499,7 @@ class PosLocalStore extends ChangeNotifier
       db.storeId = _activeStoreId;
       db.onSynced = () {
         if (!_disposed && _isInitialized) {
-          reloadFromLocal();
+          reloadFromLocal(preserveCart: true);
         }
       };
       if (db.api.token != null && db.api.token!.isNotEmpty) {
@@ -444,7 +510,9 @@ class PosLocalStore extends ChangeNotifier
     _accountsSeeded = false;
     _allInventory.clear();
     _products.clear();
-    _cartItems.clear();
+    if (!preserveCart) {
+      _cartItems.clear();
+    }
     _orders.clear();
     _expenses.clear();
     _customers.clear();
@@ -466,10 +534,12 @@ class PosLocalStore extends ChangeNotifier
       ..clear()
       ..addAll(storedInventory);
 
-    final storedCart = await _database.loadCart(_activeStoreId);
-    _cartItems
-      ..clear()
-      ..addAll(storedCart);
+    if (!preserveCart) {
+      final storedCart = await _database.loadCart(_activeStoreId);
+      _cartItems
+        ..clear()
+        ..addAll(storedCart);
+    }
 
     await _removeDemoInventory();
     _syncProductsFromInventory();
@@ -533,8 +603,33 @@ class PosLocalStore extends ChangeNotifier
       ..clear()
       ..addAll(storedMembers.map(_staffMemberFromMap));
 
+    // Preserve authenticated admin/staff identity across stores even after a
+    // cold start or branch reload when that branch has separate local staff.
+    if (currentUser == null && currentUserId != null) {
+      try {
+        final allRows = await _database.loadAllStaffMembers();
+        final id = currentUserId!;
+        for (final row in allRows) {
+          final rowId = row['id'] as String?;
+          if (rowId == id || rowId == 'staff-$id') {
+            _authenticatedUser = _staffMemberFromMap(row);
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+    if (cloudApi?.isOwner == true && _authenticatedRole == null) {
+      _authenticatedRole = const StaffRoleData(
+        id: 'owner',
+        title: 'Owner',
+        subtitle: 'Full access to the business',
+        permissions: _staffPermissionCatalog,
+        sortOrder: 0,
+      );
+    }
+
     final storedProfile = await _database.loadAppProfile();
-    _profile = (storedProfile == null
+    var loadedProfile = (storedProfile == null
             ? AppProfileData.empty()
             : AppProfileData(
                 storeName: storedProfile['store_name'] as String? ?? '',
@@ -557,6 +652,15 @@ class PosLocalStore extends ChangeNotifier
                 logoPath: storedProfile['logo_path'] as String?,
               ))
         .copyWith(currencyCode: _storePreferences.currencyCode);
+    if (_activeStoreId != _defaultStoreId) {
+      final branch = activeStore;
+      loadedProfile = loadedProfile.copyWith(
+        storeName: branch.name,
+        physicalAddress: branch.address,
+        contactNumber: branch.contact,
+      );
+    }
+    _profile = loadedProfile;
 
     final storedExpenses = await _database.loadExpenses(_activeStoreId);
     _expenses
@@ -740,12 +844,6 @@ class PosLocalStore extends ChangeNotifier
       List.unmodifiable(_staffPermissionCatalog);
   @override
   AppProfileData get profile => _profile;
-  BusinessCategory get businessCategory => BusinessCategory.retail;
-
-  BusinessCategoryConfig get businessCategoryConfig =>
-      BusinessCategoryConfig.forCategory(businessCategory);
-
-  Set<Capability> get activeCapabilities => businessCategoryConfig.capabilities;
 
   @override
   int _cartCount = 0;

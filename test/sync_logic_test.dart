@@ -344,4 +344,177 @@ void main() {
     expect(row['store_id'], storeId);
     expect(row['stock_state'], 'inStock');
   });
+
+  test('coalesces rapid cart replaces and preserves items on 409 conflict',
+      () async {
+    final items = [
+      for (var i = 1; i <= 5; i++)
+        ProductItem(
+          'Item $i',
+          '1 item',
+          '${i * 100}',
+          ProductArtType.coke,
+          code: 'P00$i',
+        ),
+    ];
+
+    for (var count = 1; count <= items.length; count++) {
+      await database.replaceCart(items.take(count).toList(), storeId);
+    }
+    database.stopAutoSync();
+
+    // Only the latest cart replace stays pending in the outbox.
+    expect(await database.pendingCount(), 1);
+    final localCart = await database.loadCart(storeId);
+    expect(localCart, hasLength(5));
+
+    // Simulate a 409 version conflict on cart push: server should receive all 5 items, not [].
+    api
+      ..replaceFailures = 1
+      ..replaceFailStatus = 409
+      ..rowsByResource['cart'] = [];
+
+    await database.syncNow();
+
+    expect(await database.pendingCount(), 0);
+    expect(await database.failedCount(), 0);
+    expect(api.rowRequests, contains('cart'));
+    expect(api.replaces, hasLength(2));
+    expect(api.replaces.last.resource, 'cart');
+    expect(api.replaces.last.items, hasLength(5));
+  });
+
+  test('pullAll skips inventory when backend returns 404 on stores', () async {
+    api
+      ..rowStatusByResource['stores'] = 404
+      ..rowsByResource = {
+        'products': [
+          {
+            'code': 'DEF-1',
+            'name': 'Default Item',
+            'category': 'General',
+            'purchase_price': 10,
+            'selling_price': 15,
+            'stock_count': 4,
+            'stock_state': 'inStock',
+            'art_type': 'aquafina',
+            'image_path': null,
+            'category_data_json': '{}',
+          },
+        ],
+      };
+
+    await database.syncNow(pull: true);
+
+    expect(await database.loadInventory(storeId), isEmpty);
+  });
+
+  test('pullAll ignores empty-store_id products for non-default branches',
+      () async {
+    api.rowsByResource = {
+      'stores': [
+        {'id': 'store-default', 'name': 'Default Store'},
+        {'id': storeId, 'name': 'Branch 1'},
+      ],
+      'products': [
+        {
+          'code': 'LEGACY-1',
+          'name': 'Legacy Default Product',
+          'category': 'General',
+          'purchase_price': 5,
+          'selling_price': 8,
+          'stock_count': 2,
+          'stock_state': 'inStock',
+          'art_type': 'aquafina',
+          'image_path': null,
+          'category_data_json': '{}',
+        },
+        {
+          'code': 'BR-1',
+          'store_id': storeId,
+          'name': 'Branch Only Product',
+          'category': 'General',
+          'purchase_price': 5,
+          'selling_price': 9,
+          'stock_count': 7,
+          'stock_state': 'inStock',
+          'art_type': 'aquafina',
+          'image_path': null,
+          'category_data_json': '{}',
+        },
+      ],
+      'customers': [],
+      'orders': [],
+      'roles': [],
+      'staff': [],
+      'expenses': [],
+      'profile': [],
+      'receipt-settings': [],
+    };
+
+    await database.syncNow(pull: true);
+
+    final local = await database.loadInventory(storeId);
+    expect(local.map((i) => i.code), ['BR-1']);
+  });
+
+  test('pullAll isolates staff and roles per storeId', () async {
+    api.rowsByResource = {
+      'stores': [
+        {'id': 'store-default', 'name': 'Store X'},
+        {'id': storeId, 'name': 'Store Y'},
+      ],
+      'products': [],
+      'customers': [],
+      'orders': [],
+      'roles': [
+        {
+          'id': 'role-cashier',
+          'store_id': 'store-default',
+          'title': 'Cashier X',
+          'subtitle': '',
+          'permissions_json': '["View Sales"]',
+          'sort_order': 1,
+        },
+        {
+          'id': 'role-cashier',
+          'store_id': storeId,
+          'title': 'Cashier Y',
+          'subtitle': '',
+          'permissions_json': '["View Sales"]',
+          'sort_order': 1,
+        },
+      ],
+      'staff': [
+        {
+          'id': 'staff-x',
+          'store_id': 'store-default',
+          'name': 'Cashier From X',
+          'email': 'cashierx@example.test',
+          'phone': '0700000010',
+          'role_id': 'role-cashier',
+          'created_at': '2026-01-01',
+        },
+        {
+          'id': 'staff-y',
+          'store_id': storeId,
+          'name': 'Cashier From Y',
+          'email': 'cashiery@example.test',
+          'phone': '0700000020',
+          'role_id': 'role-cashier',
+          'created_at': '2026-01-01',
+        },
+      ],
+      'expenses': [],
+      'profile': [],
+      'receipt-settings': [],
+    };
+
+    await database.syncNow(pull: true);
+
+    final staffRows = await database.loadStaffMembers(storeId);
+    expect(staffRows.map((r) => r['id']), ['staff-y']);
+    final roleRows = await database.loadStaffRoles(storeId);
+    expect(roleRows.map((r) => r['title']), ['Cashier Y']);
+  });
 }

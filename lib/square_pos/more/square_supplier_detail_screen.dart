@@ -109,45 +109,16 @@ class _SquareSupplierFormScreenState extends State<SquareSupplierFormScreen> {
     if (id == null) return;
     final store = context.read<PosLocalStore>();
     final sw = store.languageCode == 'sw';
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: SqColors.surface,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                sw ? 'Futa msambazaji?' : 'Delete supplier?',
-                style: SqText.modalTitle,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                sw
-                    ? 'Msambazaji ataondolewa. Rekodi za mizigo zilizopita zitabaki.'
-                    : 'Supplier will be removed. Past goods received records remain in reports.',
-                style: SqText.rowSubtitle,
-              ),
-              const SizedBox(height: 20),
-              SqPrimaryPillButton(
-                label: sw ? 'Futa msambazaji' : 'Delete supplier',
-                backgroundColor: SqColors.negativeFg,
-                onPressed: () => Navigator.of(ctx).pop(true),
-              ),
-              const SizedBox(height: 10),
-              SqSecondaryPillButton(
-                label: sw ? 'Ghairi' : 'Cancel',
-                onPressed: () => Navigator.of(ctx).pop(false),
-              ),
-            ],
-          ),
-        ),
-      ),
+    final ok = await showSqConfirmSheet(
+      context,
+      title: sw ? 'Futa msambazaji?' : 'Delete supplier?',
+      message: sw
+          ? 'Msambazaji ataondolewa. Rekodi za mizigo zilizopita zitabaki.'
+          : 'Supplier will be removed. Past goods received records remain in reports.',
+      cancelLabel: sw ? 'Ghairi' : 'Cancel',
+      confirmLabel: sw ? 'Futa msambazaji' : 'Delete supplier',
     );
-    if (ok == true && mounted) {
+    if (ok && mounted) {
       await store.deleteSupplier(id);
       if (mounted) {
         showSqToast(

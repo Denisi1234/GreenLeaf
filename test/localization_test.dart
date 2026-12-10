@@ -102,9 +102,9 @@ void main() {
     }
   });
 
-  test('all 79 report titles and groups are translated', () {
+  test('all 80 report titles and groups are translated', () {
     final strings = AppStrings.of('sw');
-    expect(posReports.length, 79);
+    expect(posReports.length, 80);
     for (final report in posReports) {
       expect(strings.text(report.title), isNot(report.title),
           reason: report.title);

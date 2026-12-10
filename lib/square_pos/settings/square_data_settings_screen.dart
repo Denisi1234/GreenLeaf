@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../service/app_crash_reporter.dart';
 import '../../service/daily_sales_report_service.dart';
 import '../../service/pos_local_store.dart';
 import '../core/square_core.dart';
@@ -213,6 +214,40 @@ class _SquareDataSettingsScreenState extends State<SquareDataSettingsScreen> {
     );
   }
 
+  Future<void> _exportDiagnostics(PosLocalStore store) async {
+    final health = await store.syncHealth();
+    final crashLog = await AppCrashReporter.readLog();
+    final report = StringBuffer()
+      ..writeln('Aza POS Diagnostics')
+      ..writeln('Generated: ${DateTime.now().toUtc().toIso8601String()}')
+      ..writeln('Store ID: ${store.activeStoreId}')
+      ..writeln('Store Name: ${store.profile.storeName}')
+      ..writeln('Inventory Items: ${store.inventory.length}')
+      ..writeln('Orders Count: ${store.orders.length}')
+      ..writeln('Sync Outbox Pending: ${health.pending}')
+      ..writeln('Sync Outbox Failed: ${health.failed}')
+      ..writeln(
+        'Last Persistence Error: ${store.lastPersistenceError ?? 'none'}',
+      )
+      ..writeln('')
+      ..writeln('--- CRASH & ERROR LOG ---')
+      ..writeln(crashLog.trim().isEmpty ? 'No recorded errors.' : crashLog.trim());
+    if (!mounted) return;
+    final stamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+    final name = 'azapos_diagnostics_$stamp.txt';
+    final bytes = Uint8List.fromList(utf8.encode(report.toString()));
+    final box = context.findRenderObject()! as RenderBox;
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [
+          XFile.fromData(bytes, name: name, mimeType: 'text/plain'),
+        ],
+        fileNameOverrides: [name],
+        sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     SqThemeScope.watch(context);
@@ -237,7 +272,7 @@ class _SquareDataSettingsScreenState extends State<SquareDataSettingsScreen> {
             title: t('Data & reports', 'Data na ripoti'),
             showBack: true,
           ),
-          if (_busy) const LinearProgressIndicator(minHeight: 2),
+          if (_busy) const SqSkeletonBar(),
           if (canManage)
             Expanded(
               child: ListView(
@@ -377,6 +412,15 @@ class _SquareDataSettingsScreenState extends State<SquareDataSettingsScreen> {
                     onTap: _busy
                         ? null
                         : () => _run(() => _exportBackup(store)),
+                  ),
+                  SqRow(
+                    leading: Icon(Icons.bug_report_outlined,
+                        size: 20, color: SqColors.ink),
+                    title: t('Export diagnostic log', 'Hamisha ripoti ya hitilafu'),
+                    showChevron: true,
+                    onTap: _busy
+                        ? null
+                        : () => _run(() => _exportDiagnostics(store)),
                   ),
                   SqRow(
                     leading: Icon(Icons.refresh_rounded,

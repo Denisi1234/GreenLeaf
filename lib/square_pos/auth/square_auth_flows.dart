@@ -90,6 +90,7 @@ class _SquareOwnerSetupScreenState extends State<SquareOwnerSetupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
     final sw =
         context.select<PosLocalStore, bool>((s) => s.languageCode == 'sw');
 
@@ -105,7 +106,12 @@ class _SquareOwnerSetupScreenState extends State<SquareOwnerSetupScreen> {
             ),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+                padding: const EdgeInsets.fromLTRB(
+                  SqSpace.xl,
+                  SqSpace.xl,
+                  SqSpace.xl,
+                  SqSpace.xxxl,
+                ),
                 children: [
                   Text(
                     sw ? 'Akaunti ya Mmiliki' : 'Create owner account',
@@ -118,10 +124,10 @@ class _SquareOwnerSetupScreenState extends State<SquareOwnerSetupScreen> {
                         : 'The first account created on this device becomes the store owner.',
                     style: SqText.rowSubtitle.copyWith(fontSize: 14),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: SqSpace.xl),
                   if (_error != null) ...[
                     _AuthErrorBanner(message: _error!),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: SqSpace.lg),
                   ],
                   TextField(
                     controller: _nameCtrl,
@@ -150,6 +156,9 @@ class _SquareOwnerSetupScreenState extends State<SquareOwnerSetupScreen> {
                     decoration: InputDecoration(
                       labelText: sw ? 'Nenosiri' : 'Password',
                       suffixIcon: IconButton(
+                        tooltip: _obscure
+                            ? (sw ? 'Onyesha nenosiri' : 'Show password')
+                            : (sw ? 'Ficha nenosiri' : 'Hide password'),
                         onPressed: () => setState(() => _obscure = !_obscure),
                         icon: Icon(
                           _obscure
@@ -351,6 +360,7 @@ class _SquareRegisterScreenState extends State<SquareRegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
     final sw =
         context.select<PosLocalStore, bool>((s) => s.languageCode == 'sw');
 
@@ -372,11 +382,16 @@ class _SquareRegisterScreenState extends State<SquareRegisterScreen> {
             ),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+                padding: const EdgeInsets.fromLTRB(
+                  SqSpace.xl,
+                  SqSpace.xl,
+                  SqSpace.xl,
+                  SqSpace.xxxl,
+                ),
                 children: [
                   if (_error != null) ...[
                     _AuthErrorBanner(message: _error!),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: SqSpace.lg),
                   ],
                   if (!_otpStep) ...[
                     TextField(
@@ -407,6 +422,9 @@ class _SquareRegisterScreenState extends State<SquareRegisterScreen> {
                       decoration: InputDecoration(
                         labelText: sw ? 'Nenosiri' : 'Password',
                         suffixIcon: IconButton(
+                          tooltip: _obscure
+                              ? (sw ? 'Onyesha nenosiri' : 'Show password')
+                              : (sw ? 'Ficha nenosiri' : 'Hide password'),
                           onPressed: () =>
                               setState(() => _obscure = !_obscure),
                           icon: Icon(
@@ -462,14 +480,14 @@ class _SquareRegisterScreenState extends State<SquareRegisterScreen> {
                         counterText: '',
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: SqSpace.xxl),
                     SqPrimaryPillButton(
                       label: _busy
                           ? (sw ? 'Inathibitisha…' : 'Verifying…')
                           : (sw ? 'Thibitisha na unda' : 'Verify & create'),
                       onPressed: _busy ? null : _verifyAndRegister,
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: SqSpace.md),
                     SqSecondaryPillButton(
                       label: _resendSeconds > 0
                           ? (sw
@@ -654,6 +672,7 @@ class _SquareResetPasswordScreenState extends State<SquareResetPasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
     final sw =
         context.select<PosLocalStore, bool>((s) => s.languageCode == 'sw');
 
@@ -669,11 +688,16 @@ class _SquareResetPasswordScreenState extends State<SquareResetPasswordScreen> {
             ),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+                padding: const EdgeInsets.fromLTRB(
+                  SqSpace.xl,
+                  SqSpace.xl,
+                  SqSpace.xl,
+                  SqSpace.xxxl,
+                ),
                 children: [
                   if (_error != null) ...[
                     _AuthErrorBanner(message: _error!),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: SqSpace.lg),
                   ],
                   if (_step == 0) ...[
                     TextField(
@@ -687,7 +711,7 @@ class _SquareResetPasswordScreenState extends State<SquareResetPasswordScreen> {
                         hintText: '0712 345 678',
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: SqSpace.xxl),
                     SqPrimaryPillButton(
                       label: _busy
                           ? (sw ? 'Inatuma…' : 'Sending…')
@@ -708,7 +732,7 @@ class _SquareResetPasswordScreenState extends State<SquareResetPasswordScreen> {
                         counterText: '',
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: SqSpace.xxl),
                     SqPrimaryPillButton(
                       label: _busy
                           ? (sw ? 'Inathibitisha…' : 'Verifying…')
@@ -769,7 +793,7 @@ class _SquareResetPasswordScreenState extends State<SquareResetPasswordScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: SqSpace.xxl),
                     SqPrimaryPillButton(
                       label: _busy
                           ? (sw ? 'Inahifadhi…' : 'Saving…')
@@ -808,6 +832,7 @@ class _AuthErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(

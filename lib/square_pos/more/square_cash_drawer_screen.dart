@@ -621,31 +621,16 @@ class SquareCashDrawerScreen extends StatelessWidget {
   ) async {
     if (movement.id == null) return;
     final sw = store.languageCode == 'sw';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dCtx) => AlertDialog(
-        title: Text(sw ? 'Futa mwendo huu?' : 'Delete movement?'),
-        content: Text(
-          sw
-              ? 'Ondoa "${movement.type.localized(sw)}" (${formatMoney(movement.amount, store.profile.currency)}) kwenye zamu hii?'
-              : 'Remove "${movement.type.localized(sw)}" (${formatMoney(movement.amount, store.profile.currency)}) from this shift?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dCtx).pop(false),
-            child: Text(sw ? 'Ghairi' : 'Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dCtx).pop(true),
-            child: Text(
-              sw ? 'Futa' : 'Delete',
-              style: TextStyle(color: SqColors.negativeFg),
-            ),
-          ),
-        ],
-      ),
+    final confirmed = await showSqConfirmSheet(
+      context,
+      title: sw ? 'Futa mwendo huu?' : 'Delete movement?',
+      message: sw
+          ? 'Ondoa "${movement.type.localized(sw)}" (${formatMoney(movement.amount, store.profile.currency)}) kwenye zamu hii?'
+          : 'Remove "${movement.type.localized(sw)}" (${formatMoney(movement.amount, store.profile.currency)}) from this shift?',
+      cancelLabel: sw ? 'Ghairi' : 'Cancel',
+      confirmLabel: sw ? 'Futa' : 'Delete',
     );
-    if (confirmed == true && context.mounted) {
+    if (confirmed && context.mounted) {
       await store.deleteCashMovement(movement.id!);
       if (context.mounted) {
         showSqToast(context, sw ? 'Mwendo umefutwa' : 'Movement removed');

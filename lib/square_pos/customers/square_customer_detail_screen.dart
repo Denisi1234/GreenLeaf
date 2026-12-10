@@ -37,6 +37,13 @@ class SquareCustomerDetailScreen extends StatelessWidget {
   ) =>
       SquareCustomersScreen.showCollectPaymentSheet(context, store, customer);
 
+  Future<void> _recordDebit(
+    BuildContext context,
+    PosLocalStore store,
+    CustomerData customer,
+  ) =>
+      SquareCustomersScreen.showRecordDebitSheet(context, store, customer);
+
   Future<void> _openStatementActions(
     BuildContext context,
     PosLocalStore store,
@@ -96,47 +103,16 @@ class SquareCustomerDetailScreen extends StatelessWidget {
     CustomerData customer,
   ) async {
     final sw = store.languageCode == 'sw';
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: SqColors.surface,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SqDragHandle(),
-              const SizedBox(height: 14),
-              Text(
-                sw ? 'Futa mteja huyu?' : 'Delete customer?',
-                style: SqText.modalTitle,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                sw
-                    ? 'Ondoa ${customer.name} kwenye orodha ya wateja. Oda za zamani zitabaki.'
-                    : 'Remove ${customer.name} from your directory. Past transactions will remain intact.',
-                style: SqText.rowSubtitle,
-              ),
-              const SizedBox(height: 20),
-              SqPrimaryPillButton(
-                label: sw ? 'Futa mteja' : 'Delete customer',
-                backgroundColor: SqColors.destructiveFill,
-                onPressed: () => Navigator.of(ctx).pop(true),
-              ),
-              const SizedBox(height: 10),
-              SqSecondaryPillButton(
-                label: sw ? 'Ghairi' : 'Cancel',
-                onPressed: () => Navigator.of(ctx).pop(false),
-              ),
-            ],
-          ),
-        ),
-      ),
+    final confirmed = await showSqConfirmSheet(
+      context,
+      title: sw ? 'Futa mteja huyu?' : 'Delete customer?',
+      message: sw
+          ? 'Ondoa ${customer.name} kwenye orodha ya wateja. Oda za zamani zitabaki.'
+          : 'Remove ${customer.name} from your directory. Past transactions will remain intact.',
+      cancelLabel: sw ? 'Ghairi' : 'Cancel',
+      confirmLabel: sw ? 'Futa mteja' : 'Delete customer',
     );
-    if (confirmed == true && context.mounted) {
+    if (confirmed && context.mounted) {
       await store.deleteCustomer(customer.id);
       if (context.mounted) {
         showSqToast(
@@ -341,171 +317,183 @@ class SquareCustomerDetailScreen extends StatelessWidget {
                   ),
                 ),
 
-                // Credit Balance & Ledger
-                if (hasDebt || ledger.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    color: SqColors.canvas,
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              sw ? 'SALIO LA MKOPO' : 'CREDIT BALANCE',
-                              style: SqText.sectionLabel,
-                            ),
-                            const Spacer(),
-                            if (hasDebt)
-                              SqStatusPill(
-                                label: agingDays > 0
-                                    ? (sw ? 'Siku $agingDays' : '${agingDays}d overdue')
-                                    : (sw ? 'Sasa' : 'Current'),
-                                tone: agingCat == DebtAgingCategory.critical ||
-                                        agingCat == DebtAgingCategory.overdue
-                                    ? SqTone.negative
-                                    : agingCat == DebtAgingCategory.attention
-                                        ? SqTone.warning
-                                        : SqTone.neutral,
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          formatMoney(c.debitBalance, currency),
-                          style: SqText.amountHero.copyWith(
-                            fontSize: 28,
-                            color: hasDebt
-                                ? SqColors.negativeFg
-                                : SqColors.positiveFg,
-                          ),
-                        ),
-                        if (canManagePayments &&
-                            (hasDebt || ledger.isNotEmpty)) ...[
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              if (hasDebt) ...[
-                                Expanded(
-                                  child: SqPrimaryPillButton(
-                                    height: 44,
-                                    label: sw ? 'Pokea malipo' : 'Collect',
-                                    onPressed: () =>
-                                        _collectPayment(context, store, c),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                              ],
-                              Expanded(
-                                child: SqSecondaryPillButton(
-                                  height: 44,
-                                  label: sw ? 'Taarifa PDF' : 'Statement PDF',
-                                  onPressed: () =>
-                                      _openStatementActions(context, store, c),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  if (ledger.isNotEmpty) ...[
-                    Divider(
-                        height: 1, thickness: 1, color: SqColors.divider),
-                    Container(
-                      color: SqColors.canvas,
-                      child: Column(
+                // Credit Balance & Ledger (always shown so debits can be tracked without a sale)
+                const SizedBox(height: 12),
+                Container(
+                  color: SqColors.canvas,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
                         children: [
-                          for (final entry in ledger.take(15))
-                            SqRow(
-                              minHeight: 54,
-                              title: entry.isPayment
-                                  ? (sw ? 'Malipo ya deni' : 'Payment received')
-                                  : (sw ? 'Mauzo ya mkopo' : 'Credit charge'),
-                              subtitle: [
-                                DateFormat('MMM d, y · h:mm a')
-                                    .format(entry.createdAt),
-                                if (entry.note.trim().isNotEmpty)
-                                  entry.note.trim(),
-                              ].join(' · '),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    '${entry.isPayment ? '−' : '+'}${formatMoney(entry.amount, currency)}',
-                                    style: SqText.rowAmount.copyWith(
-                                      color: entry.isPayment
-                                          ? SqColors.positiveFg
-                                          : SqColors.negativeFg,
-                                    ),
-                                  ),
-                                  if (canManagePayments && entry.isPayment) ...[
-                                    const SizedBox(width: 8),
-                                    SqCircleButton(
-                                      size: 28,
-                                      iconSize: 14,
-                                      icon: SqIcons.delete,
-                                      iconColor: SqColors.negativeFg,
-                                      onTap: () async {
-                                        final ok = await showDialog<bool>(
-                                          context: context,
-                                          builder: (dCtx) => AlertDialog(
-                                            title: Text(
-                                              sw
-                                                  ? 'Futa rekodi ya malipo?'
-                                                  : 'Reverse payment entry?',
-                                            ),
-                                            content: Text(
-                                              sw
-                                                  ? 'Kiasi cha ${formatMoney(entry.amount, currency)} kitarudishwa kwenye deni la mteja.'
-                                                  : '${formatMoney(entry.amount, currency)} will be added back to the customer balance.',
-                                            ),
-                                            actions: [
-                                              TextButton(
-                                                onPressed: () =>
-                                                    Navigator.of(dCtx)
-                                                        .pop(false),
-                                                child: Text(
-                                                    sw ? 'Ghairi' : 'Cancel'),
-                                              ),
-                                              TextButton(
-                                                onPressed: () =>
-                                                    Navigator.of(dCtx)
-                                                        .pop(true),
-                                                child: Text(
-                                                  sw ? 'Futa' : 'Reverse',
-                                                  style: TextStyle(
-                                                    color: SqColors.negativeFg,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        );
-                                        if (ok == true && context.mounted) {
-                                          await store
-                                              .deleteDebitEntry(entry.id);
-                                          if (context.mounted) {
-                                            showSqToast(
-                                              context,
-                                              sw
-                                                  ? 'Malipo yamefutwa'
-                                                  : 'Payment reversed',
-                                            );
-                                          }
-                                        }
-                                      },
-                                    ),
-                                  ],
-                                ],
-                              ),
+                          Text(
+                            sw ? 'SALIO LA MKOPO' : 'CREDIT BALANCE',
+                            style: SqText.sectionLabel,
+                          ),
+                          const Spacer(),
+                          if (hasDebt)
+                            SqStatusPill(
+                              label: agingDays > 0
+                                  ? (sw
+                                      ? 'Siku $agingDays'
+                                      : '${agingDays}d overdue')
+                                  : (sw ? 'Sasa' : 'Current'),
+                              tone: agingCat == DebtAgingCategory.critical ||
+                                      agingCat == DebtAgingCategory.overdue
+                                  ? SqTone.negative
+                                  : agingCat == DebtAgingCategory.attention
+                                      ? SqTone.warning
+                                      : SqTone.neutral,
                             ),
                         ],
                       ),
+                      const SizedBox(height: 6),
+                      Text(
+                        formatMoney(c.debitBalance, currency),
+                        style: SqText.amountHero.copyWith(
+                          fontSize: 28,
+                          color: hasDebt
+                              ? SqColors.negativeFg
+                              : SqColors.positiveFg,
+                        ),
+                      ),
+                      if (canManagePayments) ...[
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            if (hasDebt) ...[
+                              Expanded(
+                                child: SqPrimaryPillButton(
+                                  height: 44,
+                                  label: sw ? 'Pokea malipo' : 'Collect',
+                                  onPressed: () =>
+                                      _collectPayment(context, store, c),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: SqOutlinedActionButton(
+                                  height: 44,
+                                  label: sw ? 'Ongeza deni' : 'Add debit',
+                                  onPressed: () =>
+                                      _recordDebit(context, store, c),
+                                ),
+                              ),
+                            ] else
+                              Expanded(
+                                child: SqPrimaryPillButton(
+                                  height: 44,
+                                  label: sw ? 'Rekodi deni' : 'Add debit',
+                                  onPressed: () =>
+                                      _recordDebit(context, store, c),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                      if (hasDebt || ledger.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        SqSecondaryPillButton(
+                          height: 42,
+                          label: sw ? 'Taarifa PDF' : 'Statement PDF',
+                          onPressed: () =>
+                              _openStatementActions(context, store, c),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (ledger.isNotEmpty) ...[
+                  Divider(height: 1, thickness: 1, color: SqColors.divider),
+                  Container(
+                    color: SqColors.canvas,
+                    child: Column(
+                      children: [
+                        for (final entry in ledger.take(15))
+                          SqRow(
+                            minHeight: 54,
+                            title: entry.isPayment
+                                ? (sw ? 'Malipo ya deni' : 'Payment received')
+                                : (entry.orderId == null
+                                    ? (sw
+                                        ? 'Deni lililorekodiwa'
+                                        : 'Debit recorded')
+                                    : (sw ? 'Mauzo ya mkopo' : 'Credit charge')),
+                            subtitle: [
+                              DateFormat('MMM d, y · h:mm a')
+                                  .format(entry.createdAt),
+                              if (entry.note.trim().isNotEmpty)
+                                entry.note.trim(),
+                            ].join(' · '),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '${entry.isPayment ? '−' : '+'}${formatMoney(entry.amount, currency)}',
+                                  style: SqText.rowAmount.copyWith(
+                                    color: entry.isPayment
+                                        ? SqColors.positiveFg
+                                        : SqColors.negativeFg,
+                                  ),
+                                ),
+                                if (canManagePayments &&
+                                    (entry.isPayment ||
+                                        entry.orderId == null)) ...[
+                                  const SizedBox(width: 8),
+                                  SqCircleButton(
+                                    size: 28,
+                                    iconSize: 14,
+                                    icon: SqIcons.delete,
+                                    iconColor: SqColors.negativeFg,
+                                    onTap: () async {
+                                      final ok = await showSqConfirmSheet(
+                                        context,
+                                        title: entry.isPayment
+                                            ? (sw
+                                                ? 'Futa rekodi ya malipo?'
+                                                : 'Reverse payment entry?')
+                                            : (sw
+                                                ? 'Futa rekodi ya deni?'
+                                                : 'Remove debit entry?'),
+                                        message: entry.isPayment
+                                            ? (sw
+                                                ? 'Kiasi cha ${formatMoney(entry.amount, currency)} kitarudishwa kwenye deni la mteja.'
+                                                : '${formatMoney(entry.amount, currency)} will be added back to the customer balance.')
+                                            : (sw
+                                                ? 'Kiasi cha ${formatMoney(entry.amount, currency)} kitapunguzwa kwenye deni la mteja.'
+                                                : '${formatMoney(entry.amount, currency)} will be subtracted from the customer balance.'),
+                                        cancelLabel: sw ? 'Ghairi' : 'Cancel',
+                                        confirmLabel: sw
+                                            ? 'Futa'
+                                            : (entry.isPayment
+                                                ? 'Reverse'
+                                                : 'Remove'),
+                                      );
+                                      if (ok && context.mounted) {
+                                        await store.deleteDebitEntry(entry.id);
+                                        if (context.mounted) {
+                                          showSqToast(
+                                            context,
+                                            entry.isPayment
+                                                ? (sw
+                                                    ? 'Malipo yamefutwa'
+                                                    : 'Payment reversed')
+                                                : (sw
+                                                    ? 'Deni limefutwa'
+                                                    : 'Debit removed'),
+                                          );
+                                        }
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
-                  ],
+                  ),
                 ],
 
                 // 2x2 KPI Grid

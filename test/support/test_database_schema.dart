@@ -261,17 +261,18 @@ const List<String> testDatabaseSchema = <String>[
   ''',
   '''
   CREATE TABLE IF NOT EXISTS staff_roles (
-    id TEXT PRIMARY KEY,
+    id TEXT NOT NULL,
     store_id TEXT NOT NULL,
     title TEXT NOT NULL,
     subtitle TEXT NOT NULL,
     permissions_json TEXT NOT NULL,
-    sort_order INTEGER NOT NULL
+    sort_order INTEGER NOT NULL,
+    PRIMARY KEY (id, store_id)
   )
   ''',
   '''
   CREATE TABLE IF NOT EXISTS staff_members (
-    id TEXT PRIMARY KEY,
+    id TEXT NOT NULL,
     store_id TEXT NOT NULL,
     name TEXT NOT NULL,
     email TEXT NOT NULL,
@@ -294,7 +295,8 @@ const List<String> testDatabaseSchema = <String>[
     notes TEXT NOT NULL DEFAULT '',
     avatar_path TEXT,
     status TEXT NOT NULL DEFAULT 'active',
-    updated_at TEXT NOT NULL DEFAULT ''
+    updated_at TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (id, store_id)
   )
   ''',
   '''

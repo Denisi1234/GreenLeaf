@@ -63,6 +63,14 @@ mixin PosCartInventoryStore on ChangeNotifier {
     );
   }
 
+  double cartAmountForProduct(ProductItem product) {
+    return roundQuantity(
+      cartItems
+          .where(_sameProduct(product))
+          .fold<double>(0.0, (sum, item) => sum + item.lineTotal),
+    );
+  }
+
   bool _samePrice(double? a, double? b) {
     if (a == null && b == null) return true;
     if (a != null && b != null) return (a - b).abs() < 0.001;
@@ -89,16 +97,21 @@ mixin PosCartInventoryStore on ChangeNotifier {
 
     final inventoryIndex = _findInventoryIndex(product);
     if (inventoryIndex != -1) {
-      final availableStock = _allInventory[inventoryIndex].stockCount;
-      final currentCartQuantity = cartQuantityForProduct(product);
-      if (availableStock <= 0 ||
-          roundQuantity(currentCartQuantity + normalizedQty) >
-              availableStock + 0.0001) {
-        return false;
+      final inv = _allInventory[inventoryIndex];
+      final enforceStockLimit = !inv.isAmountOnly && inv.trackStock;
+      if (enforceStockLimit) {
+        final availableStock = inv.stockCount;
+        final currentCartQuantity = cartQuantityForProduct(product);
+        if (availableStock <= 0 ||
+            roundQuantity(currentCartQuantity + normalizedQty) >
+                availableStock + 0.0001) {
+          return false;
+        }
       }
     }
 
     final useMeasuredLine = product.allowFractional ||
+        product.isAmountOnly ||
         effectiveCustomPrice != null ||
         normalizedQty != normalizedQty.truncateToDouble();
 
@@ -209,18 +222,22 @@ mixin PosCartInventoryStore on ChangeNotifier {
 
     final inventoryIndex = _findInventoryIndex(product);
     if (inventoryIndex != -1) {
-      final availableStock = _allInventory[inventoryIndex].stockCount;
-      final otherCartQty = _cartItems
-          .where(
-            (item) =>
-                _sameProduct(product)(item) &&
-                !_samePrice(item.customPrice, matchPrice),
-          )
-          .fold<double>(0.0, (sum, item) => sum + item.quantity);
-      if (availableStock <= 0 ||
-          roundQuantity(otherCartQty + normalizedQty) >
-              availableStock + 0.0001) {
-        return false;
+      final inv = _allInventory[inventoryIndex];
+      final enforceStockLimit = !inv.isAmountOnly && inv.trackStock;
+      if (enforceStockLimit) {
+        final availableStock = inv.stockCount;
+        final otherCartQty = _cartItems
+            .where(
+              (item) =>
+                  _sameProduct(product)(item) &&
+                  !_samePrice(item.customPrice, matchPrice),
+            )
+            .fold<double>(0.0, (sum, item) => sum + item.quantity);
+        if (availableStock <= 0 ||
+            roundQuantity(otherCartQty + normalizedQty) >
+                availableStock + 0.0001) {
+          return false;
+        }
       }
     }
 
@@ -236,6 +253,7 @@ mixin PosCartInventoryStore on ChangeNotifier {
     );
 
     final useMeasuredLine = product.allowFractional ||
+        product.isAmountOnly ||
         customPrice != null ||
         normalizedQty != normalizedQty.truncateToDouble();
 
@@ -312,12 +330,26 @@ mixin PosCartInventoryStore on ChangeNotifier {
     unawaited(_persistCart());
   }
 
+  bool _cartPersistRunning = false;
+  bool _cartPersistAgain = false;
+
   Future<void> _persistCart() async {
+    if (_cartPersistRunning) {
+      _cartPersistAgain = true;
+      return;
+    }
+    _cartPersistRunning = true;
     try {
-      await _database.replaceCart(_cartItems, _activeStoreId);
-      _lastPersistenceError = null;
+      do {
+        _cartPersistAgain = false;
+        final snapshot = List<ProductItem>.from(_cartItems);
+        await _database.replaceCart(snapshot, _activeStoreId);
+        _lastPersistenceError = null;
+      } while (_cartPersistAgain && !_disposed);
     } catch (error) {
       _lastPersistenceError = error.toString();
+    } finally {
+      _cartPersistRunning = false;
     }
     if (!_disposed) notifyListeners();
   }
@@ -367,7 +399,7 @@ mixin PosCartInventoryStore on ChangeNotifier {
     _cartItems.clear();
     _updateCartTotals();
     notifyListeners();
-    await _database.replaceCart(_cartItems, _activeStoreId);
+    await _persistCart();
   }
 
   static final RegExp _autoProductCodePattern =
@@ -673,8 +705,29 @@ mixin PosCartInventoryStore on ChangeNotifier {
       allowFractional: product.allowFractional,
       packName: product.packName,
       packSize: product.packSize,
+      sellingMode: product.effectiveSellingMode,
+      packPrice: product.packPrice,
+      costRatio: product.effectiveCostRatio,
+      trackStock: product.trackStock,
+      amountPresets: product.amountPresets,
+      portions: product.portions,
+      expiryDate: product.effectiveExpiryDate,
+      expiryAlertDays: product.effectiveExpiryAlertDays,
     );
   }
+
+  List<InventoryProductItem> get expiredProducts => _allInventory
+      .where((item) => item.isExpired)
+      .toList()
+    ..sort((a, b) => a.effectiveExpiryDate!.compareTo(b.effectiveExpiryDate!));
+
+  List<InventoryProductItem> get expiringSoonProducts => _allInventory
+      .where((item) => item.isExpiringSoon)
+      .toList()
+    ..sort((a, b) => a.effectiveExpiryDate!.compareTo(b.effectiveExpiryDate!));
+
+  int get expiryAlertCount =>
+      _allInventory.where((i) => i.isExpired || i.isExpiringSoon).length;
 
   double availableStockForProduct(ProductItem product) {
     return _availableStockForProduct(product);
@@ -707,7 +760,10 @@ mixin PosCartInventoryStore on ChangeNotifier {
   void _updateCartTotals() {
     _cartCount = _cartItems.fold<int>(
       0,
-      (sum, item) => sum + (item.allowFractional ? 1 : item.quantity.round()),
+      (sum, item) => sum +
+          (item.allowFractional || item.isAmountOnly
+              ? 1
+              : item.quantity.round()),
     );
     _cartTotal = _cartItems.fold<double>(
       0,
@@ -723,11 +779,25 @@ mixin PosCartInventoryStore on ChangeNotifier {
     return InventoryStockState.inStock;
   }
 
+  InventoryStockState _deriveStockStateForItem(InventoryProductItem item) {
+    if (item.isAmountOnly) {
+      if (!item.trackStock) return InventoryStockState.inStock;
+      if (item.stockCount <= 0) return InventoryStockState.outOfStock;
+      final lowAmt = item.purchasePrice > 0
+          ? (item.purchasePrice * 0.15).clamp(200.0, 5000.0)
+          : 500.0;
+      if (item.stockCount <= lowAmt) return InventoryStockState.lowStock;
+      return InventoryStockState.inStock;
+    }
+    if (!item.trackStock) return InventoryStockState.inStock;
+    return _deriveStockState(item.stockCount);
+  }
+
   Future<void> _recalculateStockStates() async {
     var changed = false;
     for (var i = 0; i < _allInventory.length; i++) {
       final item = _allInventory[i];
-      final nextState = _deriveStockState(item.stockCount);
+      final nextState = _deriveStockStateForItem(item);
       if (item.stockState != nextState) {
         _allInventory[i] = item.copyWith(stockState: nextState);
         changed = true;
@@ -744,6 +814,9 @@ mixin PosCartInventoryStore on ChangeNotifier {
   }
 
   String _deriveProductSize(InventoryProductItem product) {
+    if (product.isAmountOnly) {
+      return 'by amount';
+    }
     final unit = product.unit.trim();
     if (product.allowFractional && unit.isNotEmpty) {
       return 'per $unit';

@@ -15,13 +15,15 @@ void main() {
     final api = PhpApiClient(endpoint);
     final secondApi = PhpApiClient(endpoint);
     final staffApi = PhpApiClient(endpoint);
-    final phone = '070000000$suffix';
+    const phone = String.fromEnvironment('API_TEST_PHONE', defaultValue: '0711112222');
+    const otpCode = String.fromEnvironment('API_TEST_OTP_CODE');
     const password = 'Integration-password-123';
     PosLocalStore? owner;
     PosLocalStore? second;
     PosLocalStore? cashier;
     try {
-      await api.authenticate(phone: phone, password: password, register: true,
+      final verified = await api.verifyOtp(phone, otpCode);
+      await api.authenticate(phone: phone, password: password, register: true, otpToken: verified,
         name: 'Owner', storeName: 'Integration shop');
       owner = PosLocalStore(database: PosCloudDatabase(api));
       await owner.initialize();
@@ -59,7 +61,7 @@ void main() {
       );
       await second.refreshFromServer();
       expect(second.inventory.single.stockCount, 4);
-      final staffPhone = '070000000${(suffix % 1000).toString().padLeft(3, '0')}';
+      final staffPhone = '0700000${(suffix % 1000).toString().padLeft(3, '0')}';
       final staff = await owner.addStaffMember(
         name: 'Cashier', email: 'cashier-$suffix@example.test', phone: staffPhone,
         roleId: owner.staffRoles.last.id, username: 'cashier-$suffix',

@@ -38,7 +38,7 @@ class PosLocalDatabase
     final path = p.join(databasesPath, 'pos_local_storage.db');
     _database = await openDatabase(
       path,
-      version: 33,
+      version: 36,
       onCreate: _createPosDatabaseTables,
       onUpgrade: _upgradePosDatabase,
       onOpen: _onOpenPosDatabase,

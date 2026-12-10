@@ -19,7 +19,7 @@ mixin PosCheckoutStore on ChangeNotifier {
   bool hasPermission(String permission);
 
   int _findInventoryIndex(ProductItem product);
-  InventoryStockState _deriveStockState(double stockCount);
+  InventoryStockState _deriveStockStateForItem(InventoryProductItem item);
   ProductItem _toProductItem(InventoryProductItem product);
   void _syncProductsFromInventory();
   void _updateCartTotals();
@@ -29,9 +29,8 @@ mixin PosCheckoutStore on ChangeNotifier {
   Future<void> refreshFromServer();
   CustomerData _customerFromMap(Map<String, Object?> map);
   Map<String, Object?> _customerToMap(CustomerData customer);
-  Future<void> _appendDebitEntry(DebitEntry entry);
-  Future<void> _persistDebitEntries();
   Future<void> writeAutoBackupSnapshot();
+  void scheduleAutoBackup();
   Future<AuditLogEntry> recordAuditEvent({
     required AuditModule module,
     required String action,
@@ -90,8 +89,21 @@ mixin PosCheckoutStore on ChangeNotifier {
     }
     final appliedDiscount =
         (discountAmount ?? 0).clamp(0.0, subtotal).toDouble();
-    if (appliedDiscount > 0 && !hasPermission('Discounts')) {
+    if (normalized.any((line) => !line.discountPercent.isFinite ||
+        line.discountPercent < 0 || line.discountPercent > 100)) {
+      throw StateError('Line discount must be between zero and 100 percent.');
+    }
+    if ((appliedDiscount > 0 || normalized.any((line) => line.discountPercent > 0)) &&
+        !hasPermission('Discounts')) {
       throw StateError('You do not have permission to apply discounts.');
+    }
+
+    final indexByCode = <String, int>{};
+    final indexByName = <String, int>{};
+    for (var i = 0; i < _allInventory.length; i++) {
+      final inv = _allInventory[i];
+      indexByCode.putIfAbsent(inv.code, () => i);
+      indexByName.putIfAbsent(inv.name, () => i);
     }
 
     final stockUpdates = <int, InventoryProductItem>{};
@@ -100,7 +112,9 @@ mixin PosCheckoutStore on ChangeNotifier {
     for (final line in normalized) {
       final code = line.product.code ?? '';
       final isCustomLine = code.startsWith('CUSTOM-');
-      final inventoryIndex = _findInventoryIndex(line.product);
+      final inventoryIndex = (code.isNotEmpty ? indexByCode[code] : null) ??
+          (code.isEmpty ? indexByName[line.product.name] : null) ??
+          -1;
       final effectiveUnitPrice = line.discountPercent > 0 && line.quantity > 0
           ? line.totalPrice / line.quantity
           : line.unitPrice;
@@ -119,6 +133,7 @@ mixin PosCheckoutStore on ChangeNotifier {
           unitPrice: effectiveUnitPrice.toStringAsFixed(2),
           unitPriceValue: effectiveUnitPrice,
           unitCost: 0,
+          discountPercent: line.discountPercent,
           artType: line.product.type,
           imagePath: line.product.imagePath,
           unit: line.product.unit,
@@ -127,7 +142,10 @@ mixin PosCheckoutStore on ChangeNotifier {
       }
       final inventoryItem =
           stockUpdates[inventoryIndex] ?? _allInventory[inventoryIndex];
-      if (inventoryItem.stockCount + 0.0001 < line.quantity) {
+      final enforceStockLimit =
+          !inventoryItem.isAmountOnly && inventoryItem.trackStock;
+      if (enforceStockLimit &&
+          inventoryItem.stockCount + 0.0001 < line.quantity) {
         throw StateError(
           'Only ${formatStockWithUnit(inventoryItem.stockCount, inventoryItem.unit)} of ${inventoryItem.name} left in stock.',
         );
@@ -137,15 +155,32 @@ mixin PosCheckoutStore on ChangeNotifier {
       if (!isItemTaxExempt) {
         taxableSubtotal += line.totalPrice;
       }
-      final nextStock = roundQuantity(
-        (inventoryItem.stockCount - line.quantity)
-            .clamp(0.0, double.infinity)
-            .toDouble(),
-      );
-      stockUpdates[inventoryIndex] = inventoryItem.copyWith(
+      double nextStock = inventoryItem.stockCount;
+      if (inventoryItem.trackStock) {
+        final deduction =
+            inventoryItem.isAmountOnly ? line.totalPrice : line.quantity;
+        if (deduction > inventoryItem.stockCount + 0.0001) {
+          throw StateError('Insufficient stock for ${inventoryItem.name}');
+        }
+        nextStock = roundQuantity(
+          (inventoryItem.stockCount - deduction)
+              .clamp(0.0, double.infinity)
+              .toDouble(),
+        );
+      }
+      final nextItem = inventoryItem.copyWith(
         stockCount: nextStock,
-        stockState: _deriveStockState(nextStock),
       );
+      stockUpdates[inventoryIndex] = nextItem.copyWith(
+        stockState: _deriveStockStateForItem(nextItem),
+      );
+      final double? lineUnitCost;
+      if (inventoryItem.isAmountOnly) {
+        final ratio = inventoryItem.effectiveCostRatio;
+        lineUnitCost = ratio != null ? effectiveUnitPrice * ratio : null;
+      } else {
+        lineUnitCost = inventoryItem.purchasePrice;
+      }
       saleLines.add(OrderLine(
         itemCode: inventoryItem.code,
         itemCategory: inventoryItem.category,
@@ -154,10 +189,11 @@ mixin PosCheckoutStore on ChangeNotifier {
         quantity: line.quantity,
         unitPrice: effectiveUnitPrice.toStringAsFixed(2),
         unitPriceValue: effectiveUnitPrice,
-        unitCost: inventoryItem.purchasePrice,
+        unitCost: lineUnitCost,
+        discountPercent: line.discountPercent,
         artType: line.product.type,
         imagePath: line.product.imagePath,
-        unit: inventoryItem.unit,
+        unit: inventoryItem.isAmountOnly ? 'Pcs' : inventoryItem.unit,
       ));
     }
 
@@ -190,37 +226,42 @@ mixin PosCheckoutStore on ChangeNotifier {
       discountAmount: appliedDiscount > 0 ? appliedDiscount : null,
       discountLabel: discountLabel,
       lines: saleLines,
+      taxExempt: taxExempt,
     );
 
     final splitParts = parseSplitTenderAmounts(paymentMethod, total);
     final creditChargeAmount = splitParts.credit;
     CustomerData? creditCustomer;
-    if (creditChargeAmount > 0.001 &&
-        customerName != null &&
-        customerName.trim().isNotEmpty) {
-      final customerIndex =
-          _customers.indexWhere((customer) => customer.name == customerName);
-      if (customerIndex != -1) {
-        creditCustomer = _customers[customerIndex].copyWith(
-          debitBalance:
-              _customers[customerIndex].debitBalance + creditChargeAmount,
+    if (creditChargeAmount > 0) {
+      final cleanName = customerName?.trim() ?? '';
+      if (cleanName.isEmpty) {
+        throw StateError('Choose a unique customer credit account.');
+      }
+      final matches =
+          _customers.where((customer) => customer.name == cleanName);
+      if (matches.length > 1) {
+        throw StateError('Choose a unique customer credit account.');
+      }
+      if (matches.length == 1) {
+        final customer = matches.single;
+        creditCustomer = customer.copyWith(
+          debitBalance: customer.debitBalance + creditChargeAmount,
         );
       } else {
-        // Credit taken for a name that is not on file: create the customer so
-        // the debt is tracked instead of being lost.
-        final now = DateTime.now();
-        creditCustomer = CustomerData(
-          id: 'CUST-${now.microsecondsSinceEpoch}',
-          name: customerName.trim(),
+        final createdAt = DateTime.now();
+        final newCustomer = CustomerData(
+          id: 'CUST-${createdAt.microsecondsSinceEpoch}',
+          name: cleanName,
           phone: '',
-          debitBalance: creditChargeAmount,
-          createdAt: now,
+          debitBalance: 0,
+          createdAt: createdAt,
         );
-        _customers.add(creditCustomer);
+        _customers.add(newCustomer);
         await _database.upsertCustomer(
-          _customerToMap(creditCustomer),
+          _customerToMap(newCustomer),
           _activeStoreId,
         );
+        creditCustomer = newCustomer.copyWith(debitBalance: creditChargeAmount);
       }
     }
 
@@ -233,11 +274,12 @@ mixin PosCheckoutStore on ChangeNotifier {
         creditCustomer:
             creditCustomer == null ? null : _customerToMap(creditCustomer),
       );
-      for (final item in stockUpdates.values) {
-        final index =
-            _allInventory.indexWhere((product) => product.code == item.code);
-        if (index >= 0) _allInventory[index] = item;
-        if (item.stockCount <= _storePreferences.lowStockThreshold) {
+      for (final entry in stockUpdates.entries) {
+        _allInventory[entry.key] = entry.value;
+        final item = entry.value;
+        if (item.trackStock &&
+            item.stockCount <= _storePreferences.lowStockThreshold &&
+            !item.isAmountOnly) {
           unawaited(
             AppNotificationService.instance
                 .showLowStockNotification(
@@ -252,21 +294,14 @@ mixin PosCheckoutStore on ChangeNotifier {
       if (creditCustomer != null) {
         final id = creditCustomer.id;
         final index = _customers.indexWhere((customer) => customer.id == id);
-        if (index >= 0) _customers[index] = creditCustomer;
+        if (index >= 0) {
+          _customers[index] = creditCustomer;
+        } else {
+          _customers.add(creditCustomer);
+        }
       }
       if (creditCustomer != null) {
-        await _appendDebitEntry(
-          DebitEntry.now(
-            id: 'DEB-${order.id}',
-            customerId: creditCustomer.id,
-            customerName: creditCustomer.name,
-            type: DebitType.charge,
-            amount: creditChargeAmount,
-            orderId: order.id,
-            recordedBy: order.cashierName,
-            note: 'Credit sale ${order.id}',
-          ),
-        );
+        _debitEntries.insert(0, DebitEntry.fromMap(order.creditEntry(creditCustomer.id)));
       }
       final db = _cloudApi ?? _database;
       if (db is PosCloudDatabase) {
@@ -284,7 +319,7 @@ mixin PosCheckoutStore on ChangeNotifier {
       _cartItems.clear();
       _updateCartTotals();
       notifyListeners();
-      unawaited(writeAutoBackupSnapshot());
+      scheduleAutoBackup();
       unawaited(
         recordAuditEvent(
           module: AuditModule.sales,
@@ -335,7 +370,7 @@ mixin PosCheckoutStore on ChangeNotifier {
     final cleanReason = reason.trim();
     final db = _cloudApi ?? _database;
     if (db is PosCloudDatabase) {
-      await db.deleteOrder(orderId);
+      await db.voidRemoteOrder(orderId, restock: restock, reason: cleanReason);
       await refreshFromServer();
       unawaited(
         recordAuditEvent(
@@ -363,48 +398,39 @@ mixin PosCheckoutStore on ChangeNotifier {
       return;
     }
 
-    final restoredDeltas = <String, double>{};
-
-    // Restore stock when requested (skip custom keypad lines).
+    final restored = <int, InventoryProductItem>{};
     if (restock) {
       for (final line in order.lines) {
-        if ((line.itemCode ?? '').startsWith('CUSTOM-')) continue;
-        final invIndex =
-            _allInventory.indexWhere((item) => item.code == line.itemCode);
-        if (invIndex != -1) {
-          final item = _allInventory[invIndex];
-          final nextStock = roundQuantity(item.stockCount + line.quantity);
-          _allInventory[invIndex] = item.copyWith(
-            stockCount: nextStock,
-            stockState: _deriveStockState(nextStock),
-          );
-          restoredDeltas[item.code] =
-              roundQuantity((restoredDeltas[item.code] ?? 0) + line.quantity);
-        }
+        final i = _allInventory.indexWhere((item) => item.code == line.itemCode);
+        if (i < 0) continue;
+        final item = restored[i] ?? _allInventory[i];
+        if (!item.trackStock) continue;
+        final qty = item.isAmountOnly ? line.lineTotal : line.quantity;
+        final next = item.copyWith(stockCount: roundQuantity(item.stockCount + qty));
+        restored[i] = next.copyWith(stockState: _deriveStockStateForItem(next));
       }
     }
-
+    final credit = parseSplitTenderAmounts(order.paymentMethod, order.total).credit;
+    final charge = _debitEntries.where((entry) => entry.orderId == order.id && !entry.isPayment);
+    final customerIndex = credit <= 0 ? -1 : _customers.indexWhere((customer) =>
+        charge.isEmpty ? customer.name == order.customerName : customer.id == charge.first.customerId);
+    await _database.refundCheckout(
+      order: order, storeId: _activeStoreId, restock: restock, reason: cleanReason,
+      restoredItems: restored.values.toList(),
+      creditCustomerId: customerIndex < 0 ? null : _customers[customerIndex].id,
+    );
     _orders[index] = order.copyWith(status: 'Refunded');
-    await _reverseVoidedCredit(order);
+    for (final entry in restored.entries) {
+      _allInventory[entry.key] = entry.value;
+    }
+    if (customerIndex >= 0) {
+      final customer = _customers[customerIndex];
+      _customers[customerIndex] = customer.copyWith(
+          debitBalance: max(0.0, customer.debitBalance - credit));
+    }
+    _debitEntries.removeWhere((entry) => entry.orderId == order.id && !entry.isPayment);
     _syncProductsFromInventory();
     notifyListeners();
-
-    final database = _database;
-    if (database is PosHybridDatabase) {
-      if (restock && restoredDeltas.isNotEmpty) {
-        await database.replaceInventoryLocal(_allInventory, _activeStoreId);
-      }
-      await database.markOrderVoided(orderId, status: 'Refunded');
-    } else {
-      if (restock && restoredDeltas.isNotEmpty) {
-        await database.adjustInventoryStock(
-          restoredDeltas,
-          _activeStoreId,
-          lowStockThreshold: _storePreferences.lowStockThreshold,
-        );
-      }
-      await database.updateOrderStatus(orderId, 'Refunded');
-    }
 
     unawaited(
       recordAuditEvent(
@@ -430,33 +456,6 @@ mixin PosCheckoutStore on ChangeNotifier {
         },
       ),
     );
-  }
-
-  /// Removes the ledger charge created by a credit (or split-credit) sale
-  /// that is being refunded and reduces the customer's outstanding balance.
-  Future<void> _reverseVoidedCredit(CompletedOrder order) async {
-    final creditPortion =
-        parseSplitTenderAmounts(order.paymentMethod, order.total).credit;
-    if (creditPortion <= 0.001) return;
-    final name = order.customerName;
-    if (name == null || name.trim().isEmpty) return;
-
-    final index = _customers.indexWhere((customer) => customer.name == name);
-    if (index == -1) return;
-
-    final customer = _customers[index];
-    final remaining = customer.debitBalance - creditPortion;
-    _customers[index] = customer.copyWith(
-      debitBalance: remaining > 0 ? remaining : 0,
-    );
-    _debitEntries
-        .removeWhere((entry) => entry.orderId == order.id && !entry.isPayment);
-
-    await _database.upsertCustomer(
-      _customerToMap(_customers[index]),
-      _activeStoreId,
-    );
-    await _persistDebitEntries();
   }
 
   /// Copies an existing order's items back into the active cart without

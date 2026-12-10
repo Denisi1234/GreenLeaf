@@ -36,7 +36,13 @@ class PhpApiClient {
   final Map<String, String> _uploads = {};
   Future<void> _pending = Future.value();
   String? _token;
-  String? activeStoreId;
+  final Object _storeScopeKey = Object();
+  String? _activeStoreId;
+  String? get activeStoreId => Zone.current[_storeScopeKey] as String? ?? _activeStoreId;
+  set activeStoreId(String? value) => _activeStoreId = value;
+
+  Future<T> inStore<T>(String scope, Future<T> Function() action) =>
+      runZoned(action, zoneValues: {_storeScopeKey: scope});
   Map<String, dynamic> user = {};
   void Function()? onSignedOut;
 

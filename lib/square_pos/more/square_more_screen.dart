@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../service/pos_local_store.dart';
 import '../../ui/widgets/app_image.dart';
@@ -16,57 +17,62 @@ import 'square_suppliers_screen.dart';
 import 'square_team_screen.dart';
 
 class SquareMoreScreen extends StatefulWidget {
-  const SquareMoreScreen({super.key});
+  const SquareMoreScreen({super.key, this.onLaunchUrl});
+
+  /// Optional external URL launcher override for tests.
+  final Future<bool> Function(Uri uri)? onLaunchUrl;
 
   @override
   State<SquareMoreScreen> createState() => _SquareMoreScreenState();
 }
 
 class _SquareMoreScreenState extends State<SquareMoreScreen> {
+  static const String _playStorePackageId = 'com.azapos.app';
+
   bool _signingOut = false;
+
+  Future<bool> _tryLaunchUri(Uri uri) async {
+    final launcher = widget.onLaunchUrl;
+    if (launcher != null) return launcher(uri);
+    try {
+      return await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _openPlayStoreRating(bool sw) async {
+    final uris = <Uri>[
+      Uri.parse('market://details?id=$_playStorePackageId'),
+      Uri.parse(
+        'https://play.google.com/store/apps/details?id=$_playStorePackageId',
+      ),
+    ];
+    for (final uri in uris) {
+      if (await _tryLaunchUri(uri)) return;
+    }
+    if (!mounted) return;
+    showSqToast(
+      context,
+      sw
+          ? 'Imeshindikana kufungua Play Store'
+          : 'Unable to open Google Play Store',
+      isError: true,
+    );
+  }
 
   Future<void> _confirmSignOut(bool sw) async {
     if (_signingOut) return;
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: SqColors.surface,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SqModalHeader(title: sw ? 'Ondoka kwenye akaunti' : 'Sign out'),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    sw
-                        ? 'Una uhakika unataka kutoka kwenye akaunti hii?'
-                        : 'Are you sure you want to sign out of this device?',
-                    style: SqText.rowSubtitle.copyWith(fontSize: 14.5),
-                  ),
-                  const SizedBox(height: 20),
-                  SqPrimaryPillButton(
-                    label: sw ? 'Ondoka' : 'Sign out',
-                    backgroundColor: SqColors.negativeFg,
-                    onPressed: () => Navigator.of(ctx).pop(true),
-                  ),
-                  const SizedBox(height: 10),
-                  SqSecondaryPillButton(
-                    label: sw ? 'Ghairi' : 'Cancel',
-                    onPressed: () => Navigator.of(ctx).pop(false),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    final ok = await showSqConfirmSheet(
+      context,
+      title: sw ? 'Ondoka kwenye akaunti' : 'Sign out',
+      message: sw
+          ? 'Una uhakika unataka kutoka kwenye akaunti hii?'
+          : 'Are you sure you want to sign out of this device?',
+      cancelLabel: sw ? 'Ghairi' : 'Cancel',
+      confirmLabel: sw ? 'Ondoka' : 'Sign out',
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     setState(() => _signingOut = true);
     try {
       await context.read<PosLocalStore>().logout();
@@ -90,6 +96,11 @@ class _SquareMoreScreenState extends State<SquareMoreScreen> {
     final storeName =
         rawName.isNotEmpty ? rawName : (sw ? 'Duka Langu' : 'My Store');
     final openShift = store.openShift;
+    final currentRole = store.currentUser == null
+        ? null
+        : store.staffRoleById(store.currentUser!.roleId);
+    final isCurrentAdmin = (currentRole?.isOwnerAdmin ?? false) ||
+        store.hasPermission('System Settings');
     final showAccounting = store.storePreferences.enableAdvancedAccounting &&
         store.hasPermission('View Reports');
     final canManagePayments = store.hasPermission('Manage Payments');
@@ -151,19 +162,8 @@ class _SquareMoreScreenState extends State<SquareMoreScreen> {
                       : null,
                 ),
 
-                if (store.stores.length > 1)
-                  SqRow(
-                    minHeight: 50,
-                    leading: Icon(SqIcons.store,
-                        size: 20, color: SqColors.ink),
-                    title: sw ? 'Badili tawi' : 'Switch location',
-                    subtitle: store.activeStoreName,
-                    trailingText: '${store.stores.length}',
-                    showChevron: true,
-                    onTap: () => SquareBranchSwitcherSheet.show(context),
-                  ),
-
-                if (store.staffMembers.length > 1 || store.hasAnyStaffPins)
+                if (!isCurrentAdmin &&
+                    (store.staffMembers.length > 1 || store.hasAnyStaffPins))
                   SqRow(
                     minHeight: 50,
                     leading: Icon(SqIcons.lock,
@@ -297,6 +297,16 @@ class _SquareMoreScreenState extends State<SquareMoreScreen> {
                   title: sw ? 'Msaada' : 'Support',
                   showChevron: true,
                   onTap: () => _push(const SquareSupportScreen()),
+                ),
+                SqRow(
+                  leading: Icon(Icons.star_outline_rounded,
+                      size: 21, color: SqColors.ink),
+                  title: sw ? 'Kadiria kwenye Play Store' : 'Rate on Play Store',
+                  subtitle: sw
+                      ? 'Shiriki maoni yako kuhusu Aza POS'
+                      : 'Share your feedback on Google Play',
+                  showChevron: true,
+                  onTap: () => _openPlayStoreRating(sw),
                 ),
                 FutureBuilder<({int pending, int failed})>(
                   future: store.syncHealth(),

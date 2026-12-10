@@ -196,16 +196,16 @@ mixin PosSalesDatabaseMixin {
   Future<void> replaceCart(List<ProductItem> items, String storeId) async {
     final db = await database;
     await _ensureMeasurementColumns(db);
-    final batch = db.batch();
-    batch.delete(
-      'cart_items',
-      where: 'store_id = ?',
-      whereArgs: <Object?>[storeId],
-    );
-    for (final item in items) {
-      batch.insert('cart_items', productToMap(item, storeId));
-    }
-    await batch.commit(noResult: true);
+    await db.transaction((txn) async {
+      await txn.delete(
+        'cart_items',
+        where: 'store_id = ?',
+        whereArgs: <Object?>[storeId],
+      );
+      for (final item in items) {
+        await txn.insert('cart_items', productToMap(item, storeId));
+      }
+    });
   }
 
   Future<List<CompletedOrder>> loadOrders(String storeId) async {
@@ -259,11 +259,26 @@ mixin PosSalesDatabaseMixin {
     required String storeId,
     required List<InventoryProductItem> stockUpdates,
     Map<String, Object?>? creditCustomer,
+  }) =>
+      saveCheckoutInternal(
+        order: order,
+        storeId: storeId,
+        stockUpdates: stockUpdates,
+        creditCustomer: creditCustomer,
+      );
+
+  Future<void> saveCheckoutInternal({
+    required CompletedOrder order,
+    required String storeId,
+    required List<InventoryProductItem> stockUpdates,
+    Map<String, Object?>? creditCustomer,
+    Future<void> Function(Transaction txn)? onInTransaction,
   }) async {
     final db = await database;
     await _ensureMeasurementColumns(db);
     await db.transaction((txn) async {
-      await txn.insert(
+      final batch = txn.batch();
+      batch.insert(
         'orders',
         <String, Object?>{
           'id': order.id,
@@ -284,7 +299,7 @@ mixin PosSalesDatabaseMixin {
         },
       );
       for (final line in order.lines) {
-        await txn.insert(
+        batch.insert(
           'order_lines',
           <String, Object?>{
             'order_id': order.id,
@@ -303,29 +318,78 @@ mixin PosSalesDatabaseMixin {
         );
       }
       for (final item in stockUpdates) {
-        final updated = await txn.update(
+        batch.update(
           'inventory_products',
           {'stock_count': item.stockCount, 'stock_state': item.stockState.name},
           where: 'store_id = ? AND code = ?',
           whereArgs: [storeId, item.code],
         );
-        if (updated != 1) {
-          throw StateError('Stock record missing for ${item.code}.');
-        }
       }
       if (creditCustomer != null) {
-        final updated = await txn.update(
+        batch.update(
           'customers',
           {'debit_balance': creditCustomer['debit_balance']},
           where: 'store_id = ? AND id = ?',
           whereArgs: [storeId, creditCustomer['id']],
         );
-        if (updated != 1) {
+      }
+      if (creditCustomer != null) {
+        batch.insert('debit_entries', {
+          ...order.creditEntry(creditCustomer['id'] as String),
+          'store_id': storeId,
+        });
+      }
+      batch.delete('cart_items', where: 'store_id = ?', whereArgs: [storeId]);
+
+      final results = await batch.commit();
+      final stockOffset = 1 + order.lines.length;
+      for (var i = 0; i < stockUpdates.length; i++) {
+        if ((results[stockOffset + i] as int?) != 1) {
+          throw StateError('Stock record missing for ${stockUpdates[i].code}.');
+        }
+      }
+      if (creditCustomer != null) {
+        final custResult = results[stockOffset + stockUpdates.length] as int?;
+        if (custResult != 1) {
           throw StateError('Customer credit account is unavailable.');
         }
       }
-      await txn
-          .delete('cart_items', where: 'store_id = ?', whereArgs: [storeId]);
+      if (onInTransaction != null) {
+        await onInTransaction(txn);
+      }
+    });
+  }
+
+  Future<void> refundCheckout({
+    required CompletedOrder order,
+    required String storeId,
+    required bool restock,
+    required String reason,
+    required List<InventoryProductItem> restoredItems,
+    String? creditCustomerId,
+    Future<void> Function(Transaction txn)? onRefund,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final updated = await txn.update('orders', {'status': 'Refunded'},
+          where: 'id = ? AND store_id = ? AND status = ?',
+          whereArgs: [order.id, storeId, 'Completed']);
+      if (updated != 1) throw StateError('This sale is no longer refundable.');
+      for (final item in restoredItems) {
+        final count = await txn.update('inventory_products',
+            {'stock_count': item.stockCount, 'stock_state': item.stockState.name},
+            where: 'store_id = ? AND code = ?', whereArgs: [storeId, item.code]);
+        if (count != 1) throw StateError('Product missing during refund.');
+      }
+      if (creditCustomerId != null) {
+        final credit = parseSplitTenderAmounts(order.paymentMethod, order.total).credit;
+        await txn.rawUpdate(
+            'UPDATE customers SET debit_balance = MAX(0, debit_balance - ?) WHERE store_id = ? AND id = ?',
+            [credit, storeId, creditCustomerId]);
+      }
+      await txn.delete('debit_entries', where: 'store_id = ? AND order_id = ? AND type = ?',
+          whereArgs: [storeId, order.id, 'charge']);
+      if (onRefund != null) await onRefund(txn);
     });
   }
 
@@ -456,13 +520,44 @@ mixin PosSalesDatabaseMixin {
       InventoryProductItem item, String storeId) {
     final metadata = Map<String, Object?>.from(item.categoryData)
       ..['unit'] = item.unit
-      ..['allow_fractional'] = item.allowFractional;
+      ..['allow_fractional'] = item.allowFractional
+      ..['selling_mode'] = item.effectiveSellingMode.wireValue
+      ..['track_stock'] = item.trackStock;
     if (item.hasBulkPack) {
       metadata['pack_name'] = item.packName!.trim();
       metadata['pack_size'] = item.packSize!;
     } else {
       metadata.remove('pack_name');
       metadata.remove('pack_size');
+    }
+    if (item.packPrice != null && item.packPrice! > 0) {
+      metadata['pack_price'] = item.packPrice!;
+    } else {
+      metadata.remove('pack_price');
+    }
+    final ratio = item.effectiveCostRatio;
+    if (item.isAmountOnly && ratio != null && ratio > 0) {
+      metadata['cost_ratio'] = ratio;
+    } else {
+      metadata.remove('cost_ratio');
+    }
+    if (item.amountPresets.isNotEmpty) {
+      metadata['amount_presets'] = item.amountPresets;
+    } else {
+      metadata.remove('amount_presets');
+    }
+    if (item.portions.isNotEmpty) {
+      metadata['portions'] = [for (final p in item.portions) p.toJson()];
+    } else {
+      metadata.remove('portions');
+    }
+    final exp = item.effectiveExpiryDate;
+    if (exp != null) {
+      metadata['expiry_date'] = formatExpiryDateIso(exp);
+      metadata['expiry_alert_days'] = item.effectiveExpiryAlertDays;
+    } else {
+      metadata.remove('expiry_date');
+      metadata.remove('expiry_alert_days');
     }
     return <String, Object?>{
       'code': item.code,
@@ -492,6 +587,35 @@ mixin PosSalesDatabaseMixin {
         (metadata['pack_name'] ?? map['pack_name'])?.toString().trim();
     final packSize =
         ((metadata['pack_size'] ?? map['pack_size']) as num?)?.toDouble();
+    final packPrice = (metadata['pack_price'] as num?)?.toDouble();
+    final costRatio = (metadata['cost_ratio'] as num?)?.toDouble();
+    final trackStockRaw = metadata['track_stock'];
+    final trackStock = trackStockRaw == null
+        ? true
+        : (trackStockRaw == true || trackStockRaw == 1);
+    final rawPresets = metadata['amount_presets'];
+    final amountPresets = rawPresets is List
+        ? rawPresets
+            .whereType<num>()
+            .map((n) => n.toDouble())
+            .where((v) => v > 0)
+            .toList()
+        : const <double>[];
+    final rawPortions = metadata['portions'];
+    final portions = rawPortions is List
+        ? rawPortions
+            .map(ProductPortion.fromJson)
+            .whereType<ProductPortion>()
+            .toList()
+        : const <ProductPortion>[];
+    final effectiveUnit = (unit == null || unit.isEmpty) ? 'Pcs' : unit;
+    final sellingMode = parseProductSellingMode(
+      metadata['selling_mode'],
+      allowFractional: allowFractional,
+      unit: effectiveUnit,
+    );
+    final expiryDate = parseExpiryDate(metadata['expiry_date']);
+    final alertDays = (metadata['expiry_alert_days'] as num?)?.toInt() ?? 30;
     return InventoryProductItem(
       code: map['code'] as String,
       name: map['name'] as String,
@@ -503,10 +627,18 @@ mixin PosSalesDatabaseMixin {
           InventoryStockState.values.byName(map['stock_state'] as String),
       artType: ProductArtType.values.byName(map['art_type'] as String),
       imagePath: map['image_path'] as String?,
-      unit: (unit == null || unit.isEmpty) ? 'Pcs' : unit,
+      unit: effectiveUnit,
       allowFractional: allowFractional,
       packName: (packName == null || packName.isEmpty) ? null : packName,
       packSize: (packSize != null && packSize > 0) ? packSize : null,
+      sellingMode: sellingMode,
+      packPrice: (packPrice != null && packPrice > 0) ? packPrice : null,
+      costRatio: (costRatio != null && costRatio > 0) ? costRatio : null,
+      trackStock: trackStock,
+      amountPresets: amountPresets,
+      portions: portions,
+      expiryDate: expiryDate,
+      expiryAlertDays: alertDays > 0 ? alertDays : 30,
       categoryData: metadata,
     );
   }

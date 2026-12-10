@@ -200,10 +200,13 @@ class SqTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     SqThemeScope.watch(context);
+    final l10n = MaterialLocalizations.of(context);
     final left = leading ??
         (showBack
             ? SqCircleButton(
                 icon: useClose ? SqIcons.close : SqIcons.back,
+                tooltip:
+                    useClose ? l10n.closeButtonTooltip : l10n.backButtonTooltip,
                 onTap: onBack ?? () => Navigator.of(context).maybePop(),
               )
             : null);
@@ -218,7 +221,7 @@ class SqTopBar extends StatelessWidget {
       child: SafeArea(
         bottom: false,
         child: SizedBox(
-          height: 54,
+          height: SqSize.toolbarHeight,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: SqSpace.lg),
             child: Row(
@@ -351,13 +354,17 @@ class SqModalHeader extends StatelessWidget {
           children: [
             if (effectiveHandle) const SqDragHandle(),
             SizedBox(
-              height: 52,
+              height: SqSize.rowHeightCompact,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: SqSpace.lg),
                 child: Row(
                   children: [
                     SqCircleButton(
                       icon: useBack ? SqIcons.back : SqIcons.close,
+                      tooltip: useBack
+                          ? MaterialLocalizations.of(context).backButtonTooltip
+                          : MaterialLocalizations.of(context)
+                              .closeButtonTooltip,
                       onTap: onClose ?? () => Navigator.of(context).maybePop(),
                     ),
                     const SizedBox(width: SqSpace.sm),
@@ -405,7 +412,7 @@ class SqPrimaryPillButton extends StatelessWidget {
     required this.onPressed,
     this.subtitle,
     this.busy = false,
-    this.height = 52,
+    this.height = SqSize.buttonHeight,
     this.backgroundColor,
   });
 
@@ -509,7 +516,7 @@ class SqSecondaryPillButton extends StatelessWidget {
     required this.onPressed,
     this.badgeCount,
     this.icon,
-    this.height = 52,
+    this.height = SqSize.buttonHeight,
     this.destructive = false,
   });
 
@@ -600,7 +607,7 @@ class SqOutlinedActionButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.icon,
-    this.height = 46,
+    this.height = SqSize.controlHeight,
     this.fillColor,
     this.textColor,
     this.rectangular = false,
@@ -731,7 +738,7 @@ class SqModeTabs extends StatelessWidget {
     SqThemeScope.watch(context);
     final safeIdx = tabs.isEmpty ? 0 : selectedIndex.clamp(0, tabs.length - 1);
     return Container(
-      height: 46,
+      height: SqSize.controlHeight,
       decoration: BoxDecoration(
         color: SqColors.canvas,
         border: Border(bottom: BorderSide(color: SqColors.divider)),
@@ -845,6 +852,7 @@ class SqSearchField extends StatelessWidget {
                 children: [
                   if (value.text.isNotEmpty)
                     IconButton(
+                      tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
                       padding: EdgeInsets.zero,
                       constraints:
                           const BoxConstraints(minWidth: 34, minHeight: 34),
@@ -858,6 +866,7 @@ class SqSearchField extends StatelessWidget {
                     ),
                   if (onScanTap != null)
                     IconButton(
+                      tooltip: 'Scan barcode',
                       padding: EdgeInsets.zero,
                       constraints:
                           const BoxConstraints(minWidth: 36, minHeight: 36),
@@ -995,7 +1004,7 @@ class SqRow extends StatelessWidget {
     this.onLongPress,
     this.showChevron = false,
     this.showDivider = true,
-    this.minHeight = 56,
+    this.minHeight = SqSize.rowHeight,
     this.titleColor,
     this.subtitleMaxLines = 1,
     this.backgroundColor,
@@ -1512,4 +1521,139 @@ void showSqToast(
         ),
       ),
     );
+}
+
+/// Consistent monochrome Square confirmation sheet replacing stock AlertDialogs.
+Future<bool> showSqConfirmSheet(
+  BuildContext context, {
+  required String title,
+  String? message,
+  required String confirmLabel,
+  required String cancelLabel,
+  bool destructive = true,
+}) async {
+  final result = await showModalBottomSheet<bool>(
+    context: context,
+    backgroundColor: SqColors.surface,
+    builder: (ctx) => SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SqModalHeader(title: title),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (message != null && message.trim().isNotEmpty) ...[
+                  Text(message, style: SqText.rowSubtitle),
+                  const SizedBox(height: 16),
+                ] else
+                  const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SqOutlinedActionButton(
+                        label: cancelLabel,
+                        onPressed: () => Navigator.of(ctx).pop(false),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: destructive
+                          ? SqSecondaryPillButton(
+                              label: confirmLabel,
+                              destructive: true,
+                              height: SqSize.controlHeight,
+                              onPressed: () => Navigator.of(ctx).pop(true),
+                            )
+                          : SqPrimaryPillButton(
+                              label: confirmLabel,
+                              height: SqSize.controlHeight,
+                              onPressed: () => Navigator.of(ctx).pop(true),
+                            ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+  return result == true;
+}
+
+/// Consistent keyboard-safe monochrome Square text-input sheet.
+Future<String?> showSqTextInputSheet(
+  BuildContext context, {
+  required String title,
+  required String label,
+  String initialValue = '',
+  required String saveLabel,
+  required String cancelLabel,
+}) async {
+  final ctrl = TextEditingController(text: initialValue);
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: SqColors.surface,
+    builder: (ctx) => SqSheetScope(
+      disposables: [ctrl],
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SqModalHeader(title: title),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: ctrl,
+                        autofocus: true,
+                        textInputAction: TextInputAction.done,
+                        decoration: InputDecoration(labelText: label),
+                        onSubmitted: (_) =>
+                            Navigator.of(ctx).pop(ctrl.text.trim()),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SqOutlinedActionButton(
+                              label: cancelLabel,
+                              onPressed: () => Navigator.of(ctx).pop(),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: SqPrimaryPillButton(
+                              label: saveLabel,
+                              height: SqSize.controlHeight,
+                              onPressed: () =>
+                                  Navigator.of(ctx).pop(ctrl.text.trim()),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

@@ -349,6 +349,20 @@ class SqSpace {
   static const double lg = 16.0;
   static const double xl = 20.0;
   static const double xxl = 24.0;
+  static const double xxxl = 28.0;
+}
+
+/// Standardized Square POS Mobile component height & control size tokens.
+class SqSize {
+  SqSize._();
+
+  static const double toolbarHeight = 54.0;
+  static const double rowHeight = 56.0;
+  static const double rowHeightCompact = 52.0;
+  static const double buttonHeight = 52.0;
+  static const double controlHeight = 46.0;
+  static const double chipBarHeight = 44.0;
+  static const double iconButton = 40.0;
 }
 
 /// Bundled offline typography with tabular numerals for monetary figures.

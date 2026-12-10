@@ -9,6 +9,25 @@ const List<String> kMeasurementUnits = <String>[
   'm',
 ];
 
+const List<double> kDefaultAmountPresets = <double>[
+  50,
+  100,
+  200,
+  300,
+  500,
+  1000,
+];
+
+const List<double> kMeasuredAmountPresets = <double>[
+  100,
+  200,
+  300,
+  500,
+  1000,
+  2000,
+  5000,
+];
+
 bool isMeasuredUnit(String unit) {
   final normalized = unit.trim().toLowerCase();
   return normalized == 'kg' ||

@@ -182,7 +182,7 @@ final class Api
             }
             if ($method === 'POST' && count($parts) === 3 && $parts[2] === 'void') {
                 $this->auth->requirePermission($user, 'Process Returns');
-                return $this->resources->mutate($storeId, fn () => $this->orders->voidOrder($user, $parts[1]));
+                return $this->resources->mutate($storeId, fn () => $this->orders->voidOrder($user, $parts[1], $body));
             }
             throw new ApiError(405, 'Use checkout to create a sale and void to reverse one.');
         }
