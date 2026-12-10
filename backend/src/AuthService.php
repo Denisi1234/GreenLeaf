@@ -74,18 +74,23 @@ final class AuthService
         return array_intersect_key($user, array_flip(['id', 'store_id', 'name', 'phone', 'role', 'permissions']));
     }
 
-    public function throttle(string $key): void
+    public function throttle(string $key, int $maxAttempts = 20, int $windowSeconds = 900): void
     {
-        $key = hash('sha256', $key);
-        $this->db->execute('DELETE FROM login_attempts WHERE window_start < ?', [time() - 900]);
-        $rows = $this->db->rows('SELECT attempts FROM login_attempts WHERE attempt_key = ?', [$key]);
-        if ((int) ($rows[0]['attempts'] ?? 0) >= 20) {
-            throw new ApiError(429, 'Too many attempts. Try again in 15 minutes.');
-        }
-        if ($rows === []) {
-            $this->db->execute('INSERT INTO login_attempts VALUES (?, 1, ?)', [$key, time()]);
+        $hashedKey = hash('sha256', $key);
+        $now = time();
+        $this->db->execute('DELETE FROM login_attempts WHERE window_start < ?', [$now - 86400]);
+        $rows = $this->db->rows('SELECT attempts, window_start FROM login_attempts WHERE attempt_key = ?', [$hashedKey]);
+        if ($rows !== [] && ((int) ($rows[0]['window_start'] ?? 0)) >= ($now - $windowSeconds)) {
+            if ((int) ($rows[0]['attempts'] ?? 0) >= $maxAttempts) {
+                throw new ApiError(429, 'Too many attempts. Try again later.');
+            }
+            $this->db->execute('UPDATE login_attempts SET attempts = attempts + 1 WHERE attempt_key = ?', [$hashedKey]);
         } else {
-            $this->db->execute('UPDATE login_attempts SET attempts = attempts + 1 WHERE attempt_key = ?', [$key]);
+            $this->db->execute('DELETE FROM login_attempts WHERE attempt_key = ?', [$hashedKey]);
+            $this->db->execute(
+                'INSERT INTO login_attempts (attempt_key, attempts, window_start) VALUES (?, 1, ?)',
+                [$hashedKey, $now]
+            );
         }
     }
 
@@ -107,12 +112,21 @@ final class AuthService
         if ($otpToken === '') {
             throw new ApiError(403, 'Thibitisha namba yako ya simu kwa OTP kwanza kabla ya kusajili.');
         }
+        $this->throttle('register_phone:' . $phone, 5, 900);
         $otpRows = $this->db->rows(
             'SELECT * FROM otp_verifications WHERE phone = ? AND expires_at > ?',
             [$phone, time()]
         );
         $expectedHash = hash('sha256', 'verified:' . $otpToken);
         if ($otpRows === [] || !hash_equals((string) $otpRows[0]['code_hash'], $expectedHash)) {
+            if ($otpRows !== []) {
+                $nextAttempts = (int) ($otpRows[0]['attempts'] ?? 0) + 1;
+                if ($nextAttempts >= 5) {
+                    $this->db->execute('DELETE FROM otp_verifications WHERE phone = ?', [$phone]);
+                    throw new ApiError(429, 'Too many failed attempts. Request a new code.');
+                }
+                $this->db->execute('UPDATE otp_verifications SET attempts = ? WHERE phone = ?', [$nextAttempts, $phone]);
+            }
             throw new ApiError(403, 'Uthibitisho wa OTP umeisha muda au si sahihi. Omba OTP mpya.');
         }
 
@@ -206,7 +220,14 @@ final class AuthService
         $phone = ApiValidator::formatTanzanianPhone($rawPhone);
         $purpose = strtolower(trim((string) ($body['purpose'] ?? '')));
 
+        if (!in_array($purpose, ['register', 'reset'], true)) {
+            throw new ApiError(422, 'Specify a valid verification purpose (register or reset).');
+        }
+
         if ($purpose === 'register') {
+            if (!$this->config['registration']) {
+                throw new ApiError(403, 'Account registration is disabled.');
+            }
             if ($this->isPhoneRegistered($phone)) {
                 throw new ApiError(409, 'Namba hii ya simu tayari imesajiliwa. Tafadhali ingia (Sign in).');
             }
@@ -226,26 +247,39 @@ final class AuthService
             )'
         );
 
-        $existing = $this->db->rows('SELECT expires_at FROM otp_verifications WHERE phone = ?', [$phone]);
-        if ($existing !== []) {
-            $sentAt = (int) $existing[0]['expires_at'] - 600;
-            if ((time() - $sentAt) < 60) {
-                throw new ApiError(429, 'Tafadhali subiri sekunde 60 kabla ya kuomba namba nyingine ya uthibitisho.');
-            }
-        }
-
         $code = (string) random_int(100000, 999999);
         $hash = hash('sha256', $phone . ':' . $code);
-        $expires = time() + 600;
+        $now = time();
+        $expires = $now + 600;
 
-        $this->db->execute('DELETE FROM otp_verifications WHERE phone = ? OR expires_at < ?', [$phone, time()]);
-        $this->db->execute(
-            'INSERT INTO otp_verifications (phone, code_hash, attempts, expires_at, created_at) VALUES (?, ?, 0, ?, ?)',
-            [$phone, $hash, $expires, gmdate('c')]
-        );
+        // Enforce per-phone cooldown + hourly/daily/global caps before hitting the SMS gateway.
+        $this->db->transaction(function () use ($phone, $hash, $now, $expires): void {
+            $existing = $this->db->rows(
+                'SELECT expires_at, created_at FROM otp_verifications WHERE phone = ?',
+                [$phone]
+            );
+            if ($existing !== []) {
+                $createdTs = strtotime((string) ($existing[0]['created_at'] ?? ''));
+                $sentAt = $createdTs !== false ? $createdTs : ((int) $existing[0]['expires_at'] - 600);
+                if (($now - $sentAt) < 60) {
+                    throw new ApiError(429, 'Tafadhali subiri sekunde 60 kabla ya kuomba namba nyingine ya uthibitisho.');
+                }
+            }
+
+            $this->throttle('otp_phone_hr:' . $phone, 3, 3600);
+            $this->throttle('otp_phone_day:' . $phone, 6, 86400);
+            $this->throttle('otp_global_15m', 50, 900);
+
+            $this->db->execute('DELETE FROM otp_verifications WHERE phone = ? OR expires_at < ?', [$phone, $now]);
+            $this->db->execute(
+                'INSERT INTO otp_verifications (phone, code_hash, attempts, expires_at, created_at) VALUES (?, ?, 0, ?, ?)',
+                [$phone, $hash, $expires, gmdate('c', $now)]
+            );
+        });
 
         $smsText = "Namba yako ya uthibitisho ya TrackMauzo (OTP) ni $code. Usitoe namba hii kwa mtu yeyote.";
         if (!$this->sms->send($phone, $smsText)) {
+            $this->db->execute('DELETE FROM otp_verifications WHERE phone = ?', [$phone]);
             throw new ApiError(502, 'Imeshindwa kutuma SMS ya uthibitisho. Hakikisha namba ya simu na ujaribu tena.');
         }
 
@@ -269,6 +303,8 @@ final class AuthService
             throw new ApiError(422, 'Enter a valid 6-digit verification code.');
         }
 
+        $this->throttle('otp_verify_phone:' . $phone, 10, 900);
+
         $rows = $this->db->rows(
             'SELECT * FROM otp_verifications WHERE phone = ? AND expires_at > ?',
             [$phone, time()]
@@ -285,13 +321,18 @@ final class AuthService
 
         $expectedHash = hash('sha256', $phone . ':' . $code);
         if (!hash_equals($row['code_hash'], $expectedHash)) {
-            $this->db->execute('UPDATE otp_verifications SET attempts = attempts + 1 WHERE phone = ?', [$phone]);
+            $nextAttempts = (int) $row['attempts'] + 1;
+            if ($nextAttempts >= 5) {
+                $this->db->execute('DELETE FROM otp_verifications WHERE phone = ?', [$phone]);
+                throw new ApiError(429, 'Too many failed attempts. Request a new code.');
+            }
+            $this->db->execute('UPDATE otp_verifications SET attempts = ? WHERE phone = ?', [$nextAttempts, $phone]);
             throw new ApiError(422, 'Invalid verification code.');
         }
 
         $resetToken = bin2hex(random_bytes(24));
         $this->db->execute(
-            'UPDATE otp_verifications SET code_hash = ?, expires_at = ? WHERE phone = ?',
+            'UPDATE otp_verifications SET code_hash = ?, attempts = 0, expires_at = ? WHERE phone = ?',
             [hash('sha256', 'verified:' . $resetToken), time() + 900, $phone]
         );
 
@@ -315,6 +356,7 @@ final class AuthService
             throw new ApiError(422, 'Invalid password.');
         }
         $this->checkPassword($newPassword);
+        $this->throttle('reset_phone:' . $phone, 5, 900);
 
         $rows = $this->db->rows(
             'SELECT * FROM otp_verifications WHERE phone = ? AND expires_at > ?',
@@ -326,6 +368,12 @@ final class AuthService
 
         $expected = hash('sha256', 'verified:' . $resetToken);
         if (!hash_equals($rows[0]['code_hash'], $expected)) {
+            $nextAttempts = (int) ($rows[0]['attempts'] ?? 0) + 1;
+            if ($nextAttempts >= 5) {
+                $this->db->execute('DELETE FROM otp_verifications WHERE phone = ?', [$phone]);
+                throw new ApiError(429, 'Too many failed attempts. Request a new code.');
+            }
+            $this->db->execute('UPDATE otp_verifications SET attempts = ? WHERE phone = ?', [$nextAttempts, $phone]);
             throw new ApiError(401, 'Invalid or expired verification session.');
         }
 

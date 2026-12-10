@@ -464,6 +464,23 @@ $db->execute('DELETE FROM otp_verifications WHERE phone = ?', [$phoneZ]);
 $db->execute('INSERT INTO otp_verifications (phone, code_hash, attempts, expires_at, created_at) VALUES (?, ?, 5, ?, ?)', [$phoneZ, hash('sha256', $phoneZ . ':123456'), time() + 600, gmdate('c')]);
 rejected(429, fn () => callApi('POST', 'auth/otp/verify', ['phone' => '0711110005', 'code' => '123456'], ''), 'OTP locks out after repeated failures.');
 
+// OTP hardening: require explicit purpose, block IP scanning across random numbers, and cap per-phone dispatches across IPs.
+rejected(422, fn () => callApi('POST', 'auth/otp/send', ['phone' => '0711110099'], ''), 'OTP send requires an explicit register or reset purpose.');
+rejected(422, fn () => callApi('POST', 'auth/otp/send', ['phone' => '0711110099', 'purpose' => 'random'], ''), 'OTP send rejects unknown purposes.');
+$db->execute('DELETE FROM login_attempts');
+for ($i = 0; $i < 5; $i++) {
+    rejected(502, fn () => callApi('POST', 'auth/otp/send', ['phone' => '07111101' . str_pad((string) $i, 2, '0', STR_PAD_LEFT), 'purpose' => 'register'], ''), 'OTP send allows initial register checks up to burst limit.');
+}
+rejected(429, fn () => callApi('POST', 'auth/otp/send', ['phone' => '0711110199', 'purpose' => 'register'], ''), 'OTP send blocks 6th request from same IP scanning random phone numbers.');
+$db->execute('DELETE FROM login_attempts');
+for ($ipIdx = 1; $ipIdx <= 3; $ipIdx++) {
+    $db->execute('DELETE FROM otp_verifications WHERE phone = ?', [ApiValidator::formatTanzanianPhone('0711110222')]);
+    rejected(502, fn () => $api->dispatch('POST', 'auth/otp/send', ['phone' => '0711110222', 'purpose' => 'register'], '', null, '10.0.0.' . $ipIdx), 'OTP send tracks per-phone hourly count across rotating IPs.');
+}
+$db->execute('DELETE FROM otp_verifications WHERE phone = ?', [ApiValidator::formatTanzanianPhone('0711110222')]);
+rejected(429, fn () => $api->dispatch('POST', 'auth/otp/send', ['phone' => '0711110222', 'purpose' => 'register'], '', null, '10.0.0.99'), 'OTP send blocks 4th request to same phone per hour even from a new IP.');
+$db->execute('DELETE FROM login_attempts');
+
 // ---------------------------------------------------------------------------
 section('sms & throttling');
 // ---------------------------------------------------------------------------

@@ -50,7 +50,7 @@ try {
         $body,
         $token,
         is_int($version) ? $version : null,
-        $_SERVER['REMOTE_ADDR'] ?? 'local',
+        Security::clientIp($_SERVER, (bool) ($security['trust_proxy'] ?? false)),
         $requestedStoreId
     );
     if (isset($result['image'])) {

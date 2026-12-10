@@ -54,15 +54,16 @@ final class Api
             return $this->auth->login($body);
         }
         if ($method === 'POST' && $parts === ['auth', 'otp', 'send']) {
-            $this->auth->throttle('otp_send:' . $ip);
+            $this->auth->throttle('otp_send:' . $ip, 5, 900);
+            $this->auth->throttle('otp_send_day:' . $ip, 15, 86400);
             return $this->auth->sendOtp($body);
         }
         if ($method === 'POST' && $parts === ['auth', 'otp', 'verify']) {
-            $this->auth->throttle('otp_verify:' . $ip);
+            $this->auth->throttle('otp_verify:' . $ip, 10, 900);
             return $this->auth->verifyOtp($body);
         }
         if ($method === 'POST' && $parts === ['auth', 'reset-password']) {
-            $this->auth->throttle('reset_password:' . $ip);
+            $this->auth->throttle('reset_password:' . $ip, 10, 900);
             return $this->auth->resetPasswordWithOtp($body);
         }
 

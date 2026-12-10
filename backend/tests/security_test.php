@@ -45,4 +45,8 @@ check($secure['Strict-Transport-Security'] === 'max-age=31536000; includeSubDoma
 check(Security::headers(true, 600)['Strict-Transport-Security'] === 'max-age=600; includeSubDomains', 'Honours a custom HSTS age.');
 check(!array_key_exists('Strict-Transport-Security', Security::headers(true, 0)), 'Allows disabling HSTS with a zero age.');
 
+check(Security::clientIp(['REMOTE_ADDR' => '198.51.100.10', 'HTTP_X_FORWARDED_FOR' => '203.0.113.5']) === '198.51.100.10', 'Ignores forwarded IP unless trust_proxy is enabled.');
+check(Security::clientIp(['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.5, 10.0.0.1'], true) === '203.0.113.5', 'Uses valid forwarded IP when trust_proxy is enabled.');
+check(Security::clientIp(['REMOTE_ADDR' => '198.51.100.11', 'HTTP_X_FORWARDED_FOR' => 'not-an-ip'], true) === '198.51.100.11', 'Falls back to REMOTE_ADDR if forwarded IP is invalid.');
+
 echo "{$checks} security checks passed.\n";

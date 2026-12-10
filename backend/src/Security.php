@@ -23,6 +23,27 @@ final class Security
     }
 
     /**
+     * Resolves the client IP safely, ignoring spoofable proxy headers unless
+     * trusted reverse-proxy mode is explicitly enabled.
+     */
+    public static function clientIp(array $server, bool $trustProxy = false): string
+    {
+        if ($trustProxy) {
+            foreach (['HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR'] as $header) {
+                $raw = (string) ($server[$header] ?? '');
+                if ($raw !== '') {
+                    $candidate = trim(explode(',', $raw)[0]);
+                    if (filter_var($candidate, FILTER_VALIDATE_IP) !== false) {
+                        return $candidate;
+                    }
+                }
+            }
+        }
+        $remote = trim((string) ($server['REMOTE_ADDR'] ?? ''));
+        return $remote !== '' ? $remote : 'local';
+    }
+
+    /**
      * @return array<string, string>
      */
     public static function headers(bool $https, int $hstsMaxAge = 31536000): array
