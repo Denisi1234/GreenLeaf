@@ -1,5 +1,5 @@
 # Production container for TrackMauzo PHP API (replaces cPanel shared hosting)
-FROM php:8.3-apache
+FROM php:8.6-apache
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libsqlite3-dev \
