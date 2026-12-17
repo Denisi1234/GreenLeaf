@@ -11,6 +11,7 @@ import '../ui/models/product_item.dart';
 import '../ui/models/customer_data.dart';
 import '../ui/products/inventory_product_item.dart';
 import '../utils/quantity_formatter.dart';
+import 'business_type_config.dart';
 import 'debit_entry_model.dart';
 import 'pos_hybrid_database.dart';
 import 'pos_local_database.dart';
@@ -28,7 +29,6 @@ import 'accounting_engine.dart';
 import 'accounting_model.dart';
 import 'app_notification_service.dart';
 import 'tax_settings.dart';
-import 'daily_sales_report_service.dart';
 import 'pos_suspended_sale_model.dart';
 import 'staff_credentials.dart';
 import 'models/staff_models.dart';
@@ -38,6 +38,7 @@ import 'services/inventory_service.dart';
 import 'services/sales_service.dart';
 
 export 'audit_log_model.dart';
+export 'business_type_config.dart';
 export 'models/staff_models.dart';
 export 'services/accounting_service.dart';
 export 'services/auth_service.dart';
@@ -177,7 +178,6 @@ class PosLocalStore extends ChangeNotifier
   @override
   TaxSettings _taxSettings = const TaxSettings();
   Timer? _midnightRefreshTimer;
-  Timer? _dailySmsTimer;
   Timer? _autoSyncTimer;
   Timer? _autoBackupTimer;
 
@@ -443,7 +443,6 @@ class PosLocalStore extends ChangeNotifier
       WidgetsBinding.instance.removeObserver(this);
     } catch (_) {}
     _midnightRefreshTimer?.cancel();
-    _dailySmsTimer?.cancel();
     _autoSyncTimer?.cancel();
     _autoBackupTimer?.cancel();
     _cloudApi?.dispose();
@@ -629,6 +628,16 @@ class PosLocalStore extends ChangeNotifier
     }
 
     final storedProfile = await _database.loadAppProfile();
+    final rawBizCategory =
+        (storedProfile?['business_category'] as String? ?? '').trim();
+    final rawBizType =
+        (storedProfile?['business_type'] as String? ?? '').trim();
+    final resolvedPreset = rawBizType.isNotEmpty
+        ? BusinessTypeCatalog.byId(rawBizType)
+        : (_storePreferences.businessType.trim().isNotEmpty &&
+                _storePreferences.businessType != 'retail'
+            ? BusinessTypeCatalog.byId(_storePreferences.businessType)
+            : BusinessTypeCatalog.inferFromCategory(rawBizCategory));
     var loadedProfile = (storedProfile == null
             ? AppProfileData.empty()
             : AppProfileData(
@@ -650,8 +659,18 @@ class PosLocalStore extends ChangeNotifier
                 open24Hours:
                     (storedProfile['open_24_hours'] as int? ?? 0) == 1,
                 logoPath: storedProfile['logo_path'] as String?,
+                businessType: resolvedPreset.id,
+                businessCategory: rawBizCategory.isNotEmpty
+                    ? rawBizCategory
+                    : resolvedPreset.labelEn,
               ))
-        .copyWith(currencyCode: _storePreferences.currencyCode);
+        .copyWith(
+          currencyCode: _storePreferences.currencyCode,
+          businessType: resolvedPreset.id,
+          businessCategory: rawBizCategory.isNotEmpty
+              ? rawBizCategory
+              : resolvedPreset.labelEn,
+        );
     if (_activeStoreId != _defaultStoreId) {
       final branch = activeStore;
       loadedProfile = loadedProfile.copyWith(
@@ -694,7 +713,6 @@ class PosLocalStore extends ChangeNotifier
 
     _updateCartTotals();
     _scheduleMidnightRefresh();
-    _scheduleDailySmsCheck();
     _scheduleAutoSync();
     _isInitialized = true;
     notifyListeners();
@@ -738,75 +756,7 @@ class PosLocalStore extends ChangeNotifier
       if (!_isInitialized || _disposed) return;
       notifyListeners();
       _scheduleMidnightRefresh();
-      _checkAndSendDailySms();
     });
-  }
-
-  void _scheduleDailySmsCheck() {
-    _dailySmsTimer?.cancel();
-    // Periodically evaluate every 15 minutes if it is time to dispatch daily SMS
-    _dailySmsTimer = Timer.periodic(const Duration(minutes: 15), (_) {
-      if (!_isInitialized || _disposed) return;
-      _checkAndSendDailySms();
-    });
-    // Also perform an initial check on start/init
-    _checkAndSendDailySms();
-  }
-
-  bool _sendingDailySms = false;
-
-  Future<void> _checkAndSendDailySms() async {
-    if (_sendingDailySms || !_storePreferences.autoDailySmsReport) return;
-    _sendingDailySms = true;
-    try {
-
-    final nowUtc = DateTime.now().toUtc();
-    final eatNow = nowUtc.add(_eastAfricaOffset);
-    final todayStr =
-        '${eatNow.year}-${eatNow.month.toString().padLeft(2, '0')}-${eatNow.day.toString().padLeft(2, '0')}';
-
-    // Already sent for today
-    if (_storePreferences.lastDailySmsDate == todayStr) return;
-
-    // Parse configured target time (e.g. "21:00")
-    int targetHour = 21;
-    int targetMinute = 0;
-    try {
-      final parts = _storePreferences.dailySmsTime.split(':');
-      if (parts.isNotEmpty) targetHour = int.parse(parts[0]);
-      if (parts.length > 1) targetMinute = int.parse(parts[1]);
-    } catch (_) {}
-
-    // Check if current East Africa Time has reached target time
-    if (eatNow.hour > targetHour ||
-        (eatNow.hour == targetHour && eatNow.minute >= targetMinute)) {
-      final result = await DailySalesReportService.sendDailyReport(store: this);
-      // Only mark as sent automatically when actually delivered by the backend
-      // SMS gateway (never mark as sent when offline local fallback is returned).
-      if (result.success && result.deliveredByServer) {
-        await setStorePreferences(
-          _storePreferences.copyWith(lastDailySmsDate: todayStr),
-        );
-      }
-    }
-    } finally {
-      _sendingDailySms = false;
-    }
-  }
-
-  Future<DailySmsResult> sendDailySmsNow({String? overridePhone}) async {
-    final result = await DailySalesReportService.sendDailyReport(
-      store: this,
-      overridePhone: overridePhone,
-    );
-    if (result.success) {
-      final eatNow = DateTime.now().toUtc().add(_eastAfricaOffset);
-      final todayStr =
-          '${eatNow.year}-${eatNow.month.toString().padLeft(2, '0')}-${eatNow.day.toString().padLeft(2, '0')}';
-      await setStorePreferences(
-          _storePreferences.copyWith(lastDailySmsDate: todayStr));
-    }
-    return result;
   }
 
   @override

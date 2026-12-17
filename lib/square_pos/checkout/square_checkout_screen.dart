@@ -10,6 +10,7 @@ import '../../utils/currency_formatter.dart';
 import '../../utils/quantity_formatter.dart';
 import '../core/square_core.dart';
 import '../more/square_cash_drawer_screen.dart';
+import '../more/square_online_store_screen.dart';
 import '../payment/square_tender_screen.dart';
 import '../shell/square_quick_switch_sheet.dart';
 import 'square_catalog_views.dart';
@@ -613,220 +614,178 @@ class _SquareCheckoutScreenState extends State<SquareCheckoutScreen> {
               children: [
                 SafeArea(
                   bottom: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Whisper-quiet Square hardware & register status strip
-                      Tooltip(
-                        message: sw
-                            ? 'Hali ya rejista, droo na printa'
-                            : 'Register shift, drawer & printer status',
-                        child: InkWell(
-                          onTap: () => SquareRegisterStatusSheet.show(context),
-                          child: Container(
-                          height: 28,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          alignment: Alignment.center,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                store.openShift != null
-                                    ? SqIcons.check
-                                    : Icons.circle,
-                                size: store.openShift != null ? 13 : 7,
-                                color: store.openShift != null
-                                    ? SqColors.positiveFg
-                                    : SqColors.inkMuted,
-                              ),
-                              const SizedBox(width: 5),
-                              Flexible(
-                                child: Text(
-                                  [
-                                    if (registerLabel.isNotEmpty) registerLabel,
-                                    if (store.openShift != null)
-                                      (sw ? 'Zamu wazi' : 'Shift open'),
-                                    if (store.storePreferences
-                                        .thermalPrinterAddress
-                                        .trim()
-                                        .isNotEmpty)
-                                      (sw ? 'Printa tayari' : 'Printer ready'),
-                                  ].join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: SqText.caption.copyWith(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: SqColors.inkSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
+                  child: SqModeTabs(
+                    tabs: [
+                      sw ? 'Orodha' : 'Library',
+                      sw ? 'Vipendwa' : 'Favorites',
+                      sw ? 'Kikokotoo' : 'Keypad',
+                    ],
+                    selectedIndex: _mode.index,
+                    onSelected: (i) =>
+                        setState(() => _mode = _RegisterMode.values[i]),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (activeCashier.isNotEmpty &&
+                            store.staffMembers.length > 1) ...[
+                          SqTileButton(
+                            icon: SqIcons.staff,
+                            tooltip: sw ? 'Badili mhudumu' : 'Switch cashier',
+                            onTap: () => SquareQuickSwitchSheet.show(context),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        SqTileButton(
+                          icon: Icons.bookmark_border_rounded,
+                          badgeCount: store.suspendedSales.length,
+                          tooltip: hasCart
+                              ? (sw
+                                  ? 'Hifadhi mauzo (Hold) / Makapu'
+                                  : 'Hold sale / Saved baskets')
+                              : (sw
+                                  ? 'Makapu yaliyohifadhiwa'
+                                  : 'Saved baskets'),
+                          onTap: () => _onHoldButtonTap(
+                            context,
+                            store,
+                            hasCart,
+                            sw,
                           ),
                         ),
-                      ),
-                      ),
-                      SqModeTabs(
-                        tabs: [
-                          sw ? 'Orodha' : 'Library',
-                          sw ? 'Vipendwa' : 'Favorites',
-                          sw ? 'Kikokotoo' : 'Keypad',
-                        ],
-                        selectedIndex: _mode.index,
-                        onSelected: (i) =>
-                            setState(() => _mode = _RegisterMode.values[i]),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
+                        const SizedBox(width: 6),
+                        Stack(
+                          clipBehavior: Clip.none,
                           children: [
-                            if (activeCashier.isNotEmpty &&
-                                store.staffMembers.length > 1) ...[
-                              SqTileButton(
-                                icon: SqIcons.staff,
-                                tooltip: sw ? 'Badili mhudumu' : 'Switch cashier',
-                                onTap: () =>
-                                    SquareQuickSwitchSheet.show(context),
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            SqTileButton(
-                              icon: Icons.bookmark_border_rounded,
-                              badgeCount: store.suspendedSales.length,
-                              tooltip: hasCart
-                                  ? (sw
-                                      ? 'Hifadhi mauzo (Hold) / Makapu'
-                                      : 'Hold sale / Saved baskets')
-                                  : (sw
-                                      ? 'Makapu yaliyohifadhiwa'
-                                      : 'Saved baskets'),
-                              onTap: () => _onHoldButtonTap(
-                                context,
-                                store,
-                                hasCart,
-                                sw,
+                            SizedBox(
+                              width: 36,
+                              height: 36,
+                              child: Material(
+                                color: SqColors.pillFill,
+                                borderRadius:
+                                    BorderRadius.circular(SqRadius.md),
+                                clipBehavior: Clip.antiAlias,
+                                child: PopupMenuButton<String>(
+                                  tooltip: sw ? 'Chaguo zaidi' : 'More options',
+                                  padding: EdgeInsets.zero,
+                                  icon: Icon(
+                                    SqIcons.overflow,
+                                    size: 19,
+                                    color: SqColors.ink,
+                                  ),
+                                  onSelected: (val) async {
+                                    if (val == 'status') {
+                                      await SquareRegisterStatusSheet.show(
+                                        context,
+                                      );
+                                    } else if (val == 'online') {
+                                      await Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              const SquareOnlineStoreScreen(),
+                                        ),
+                                      );
+                                    } else if (val == 'hold') {
+                                      await _holdCurrentSale(context, sw);
+                                    } else if (val == 'held') {
+                                      await _openSavedBaskets(context);
+                                    } else if (val == 'clear') {
+                                      await store.clearCart();
+                                      if (mounted) {
+                                        setState(() {
+                                          _selectedCustomer = null;
+                                          _discountAmount = 0;
+                                          _discountLabel = null;
+                                          _taxExempt = false;
+                                        });
+                                      }
+                                    } else if (val == 'items') {
+                                      widget.onOpenItems?.call();
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                    PopupMenuItem(
+                                      value: 'status',
+                                      child: Text(
+                                        '$registerLabel · ${sw ? 'Hali ya rejista' : 'Register status'}',
+                                      ),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'online',
+                                      child: Text(
+                                        sw
+                                            ? 'Duka la mtandaoni'
+                                            : 'Online store',
+                                      ),
+                                    ),
+                                    if (hasCart)
+                                      PopupMenuItem(
+                                        value: 'hold',
+                                        child: Text(
+                                          sw ? 'Hifadhi kapu' : 'Save basket',
+                                        ),
+                                      ),
+                                    PopupMenuItem(
+                                      value: 'held',
+                                      child: Text(
+                                        store.suspendedSales.isEmpty
+                                            ? (sw
+                                                ? 'Makapu yaliyohifadhiwa'
+                                                : 'Saved baskets')
+                                            : '${sw ? 'Makapu' : 'Saved baskets'} (${store.suspendedSales.length})',
+                                      ),
+                                    ),
+                                    if (widget.onOpenItems != null)
+                                      PopupMenuItem(
+                                        value: 'items',
+                                        child: Text(
+                                          sw
+                                              ? 'Simamia bidhaa'
+                                              : 'Manage items',
+                                        ),
+                                      ),
+                                    if (hasCart) ...[
+                                      const PopupMenuDivider(),
+                                      PopupMenuItem(
+                                        value: 'clear',
+                                        child: Text(
+                                          sw ? 'Futa mauzo' : 'Clear sale',
+                                          style: TextStyle(
+                                            color: SqColors.negativeFg,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                SizedBox(
-                                  width: 36,
-                                  height: 36,
-                                  child: Material(
-                                    color: SqColors.pillFill,
-                                    borderRadius:
-                                        BorderRadius.circular(SqRadius.md),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: PopupMenuButton<String>(
-                                      tooltip:
-                                          sw ? 'Chaguo zaidi' : 'More options',
-                                      padding: EdgeInsets.zero,
-                                      icon: Icon(
-                                        SqIcons.overflow,
-                                        size: 19,
-                                        color: SqColors.ink,
-                                      ),
-                                      onSelected: (val) async {
-                                        if (val == 'status') {
-                                          await SquareRegisterStatusSheet.show(
-                                            context,
-                                          );
-                                        } else if (val == 'hold') {
-                                          await _holdCurrentSale(context, sw);
-                                        } else if (val == 'held') {
-                                          await _openSavedBaskets(context);
-                                        } else if (val == 'clear') {
-                                          await store.clearCart();
-                                          if (mounted) {
-                                            setState(() {
-                                              _selectedCustomer = null;
-                                              _discountAmount = 0;
-                                              _discountLabel = null;
-                                              _taxExempt = false;
-                                            });
-                                          }
-                                        } else if (val == 'items') {
-                                          widget.onOpenItems?.call();
-                                        }
-                                      },
-                                      itemBuilder: (_) => [
-                                        PopupMenuItem(
-                                          value: 'status',
-                                          child: Text(
-                                            '$registerLabel · ${sw ? 'Hali ya rejista' : 'Register status'}',
-                                          ),
-                                        ),
-                                        if (hasCart)
-                                          PopupMenuItem(
-                                            value: 'hold',
-                                            child: Text(
-                                              sw ? 'Hifadhi kapu' : 'Save basket',
-                                            ),
-                                          ),
-                                        PopupMenuItem(
-                                          value: 'held',
-                                          child: Text(
-                                            store.suspendedSales.isEmpty
-                                                ? (sw
-                                                    ? 'Makapu yaliyohifadhiwa'
-                                                    : 'Saved baskets')
-                                                : '${sw ? 'Makapu' : 'Saved baskets'} (${store.suspendedSales.length})',
-                                          ),
-                                        ),
-                                        if (widget.onOpenItems != null)
-                                          PopupMenuItem(
-                                            value: 'items',
-                                            child: Text(
-                                              sw
-                                                  ? 'Simamia bidhaa'
-                                                  : 'Manage items',
-                                            ),
-                                          ),
-                                        if (hasCart) ...[
-                                          const PopupMenuDivider(),
-                                          PopupMenuItem(
-                                            value: 'clear',
-                                            child: Text(
-                                              sw ? 'Futa mauzo' : 'Clear sale',
-                                              style: TextStyle(
-                                                color: SqColors.negativeFg,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ],
+                            if (store.suspendedSales.isNotEmpty)
+                              Positioned(
+                                top: -4,
+                                right: -4,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: SqColors.primary,
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: Text(
+                                    '${store.suspendedSales.length}',
+                                    style: TextStyle(
+                                      color: SqColors.onPrimary,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                 ),
-                                if (store.suspendedSales.isNotEmpty)
-                                  Positioned(
-                                    top: -4,
-                                    right: -4,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: SqColors.primary,
-                                        borderRadius: BorderRadius.circular(99),
-                                      ),
-                                      child: Text(
-                                        '${store.suspendedSales.length}',
-                                        style: TextStyle(
-                                          color: SqColors.onPrimary,
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
+                              ),
                           ],
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
                 if (needsOpenShift)

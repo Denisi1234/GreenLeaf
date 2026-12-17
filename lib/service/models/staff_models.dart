@@ -16,6 +16,8 @@ class AppProfileData {
     required this.open24Hours,
     this.logoPath,
     this.currencyCode = 'TSh',
+    this.businessType = 'retail',
+    this.businessCategory = 'Retail & Mini-Mart',
   });
 
   factory AppProfileData.empty() {
@@ -36,6 +38,8 @@ class AppProfileData {
       open24Hours: false,
       logoPath: null,
       currencyCode: 'TSh',
+      businessType: 'retail',
+      businessCategory: 'Retail & Mini-Mart',
     );
   }
 
@@ -55,6 +59,8 @@ class AppProfileData {
   final bool open24Hours;
   final String? logoPath;
   final String currencyCode;
+  final String businessType;
+  final String businessCategory;
 
   /// Currency used for receipts and reports.
   String get currency =>
@@ -78,6 +84,8 @@ class AppProfileData {
     String? logoPath,
     bool clearLogoPath = false,
     String? currencyCode,
+    String? businessType,
+    String? businessCategory,
   }) {
     return AppProfileData(
       storeName: storeName ?? this.storeName,
@@ -96,6 +104,8 @@ class AppProfileData {
       open24Hours: open24Hours ?? this.open24Hours,
       logoPath: clearLogoPath ? null : (logoPath ?? this.logoPath),
       currencyCode: currencyCode ?? this.currencyCode,
+      businessType: businessType ?? this.businessType,
+      businessCategory: businessCategory ?? this.businessCategory,
     );
   }
 }

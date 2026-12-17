@@ -453,17 +453,10 @@ class _SquareReportViewerScreenState extends State<SquareReportViewerScreen> {
 
     final exportTable = _filteredExportTable(localizedTable, effectiveCols, rows);
 
-    final quickChips = <({_ViewerRange id, String label})>[
-      (id: _ViewerRange.today, label: '1D'),
-      (id: _ViewerRange.w1, label: '1W'),
-      (id: _ViewerRange.m1, label: '1M'),
-      (id: _ViewerRange.m3, label: '3M'),
-      (id: _ViewerRange.y1, label: '1Y'),
-      (id: _ViewerRange.all, label: sw ? 'Zote' : 'All'),
-    ];
-
     final ctxAction = _contextualAction(sw);
     final isGraphical = widget.report.group == ReportGroup.graphical;
+    final showToolbar = !widget.report.isSnapshot ||
+        (!isGraphical && (options.isNotEmpty || localizedTable.columns.length > 2));
 
     return Scaffold(
       backgroundColor: SqColors.canvas,
@@ -475,7 +468,7 @@ class _SquareReportViewerScreenState extends State<SquareReportViewerScreen> {
                 ? periodText
                 : '$periodText · $activeSelection',
             showBack: true,
-            showDivider: false,
+            showDivider: !showToolbar,
             actions: [
               if (!isGraphical) ...[
                 SqCircleButton(
@@ -536,23 +529,29 @@ class _SquareReportViewerScreenState extends State<SquareReportViewerScreen> {
               ),
             ),
 
-          // Filter & Preset toolbar strip
-          SizedBox(
-            height: 44,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              children: [
-                if (!widget.report.isSnapshot) ...[
-                  PopupMenuButton<_ViewerRange>(
-                    tooltip: sw ? 'Vipindi vya haraka' : 'Preset periods',
-                    onSelected: (v) => setState(() {
-                      _range = v;
-                      _page = 0;
-                    }),
-                    itemBuilder: (_) => [
-                      for (final p in _ViewerRange.values)
-                        if (p != _ViewerRange.custom)
+          // Calm, uncluttered toolbar: 1 unified Period selector + optional Filter & Columns
+          if (showToolbar) ...[
+            SizedBox(
+              height: 44,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                children: [
+                  if (!widget.report.isSnapshot) ...[
+                    PopupMenuButton<_ViewerRange>(
+                      tooltip: sw ? 'Chagua kipindi' : 'Select period',
+                      onSelected: (v) {
+                        if (v == _ViewerRange.custom) {
+                          _pickCustomRange();
+                          return;
+                        }
+                        setState(() {
+                          _range = v;
+                          _page = 0;
+                        });
+                      },
+                      itemBuilder: (_) => [
+                        for (final p in _ViewerRange.values)
                           PopupMenuItem<_ViewerRange>(
                             value: p,
                             child: Row(
@@ -563,74 +562,68 @@ class _SquareReportViewerScreenState extends State<SquareReportViewerScreen> {
                                 else
                                   const SizedBox(width: 16),
                                 const SizedBox(width: 8),
-                                Text(_rangeLabel(p, sw), style: SqText.rowTitle),
+                                Text(
+                                  p == _ViewerRange.custom
+                                      ? (sw ? 'Chagua tarehe…' : 'Custom dates…')
+                                      : _rangeLabel(p, sw),
+                                  style: SqText.rowTitle,
+                                ),
                               ],
                             ),
                           ),
-                    ],
-                    child: Container(
-                      height: 36,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: SqColors.surfaceMuted,
-                        borderRadius: BorderRadius.circular(SqRadius.pill),
+                      ],
+                      child: Container(
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: SqColors.surfaceMuted,
+                          borderRadius: BorderRadius.circular(SqRadius.pill),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(SqIcons.calendar,
+                                size: 14, color: SqColors.ink),
+                            const SizedBox(width: 6),
+                            Text(
+                              _range == _ViewerRange.custom &&
+                                      _customRange != null
+                                  ? '${DateFormat('MMM d').format(_customRange!.start)}–${DateFormat('MMM d').format(_customRange!.end)}'
+                                  : _rangeLabel(_range, sw),
+                              style: SqText.label.copyWith(fontSize: 12.5),
+                            ),
+                            const SizedBox(width: 2),
+                            Icon(SqIcons.chevronDown,
+                                size: 16, color: SqColors.inkMuted),
+                          ],
+                        ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(SqIcons.calendar,
-                              size: 14, color: SqColors.ink),
-                          const SizedBox(width: 6),
-                          Text(
-                            _rangeLabel(_range, sw),
-                            style: SqText.label.copyWith(fontSize: 12.5),
-                          ),
-                          const SizedBox(width: 2),
-                          Icon(SqIcons.chevronDown,
-                              size: 16, color: SqColors.inkMuted),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  for (final c in quickChips) ...[
-                    SqFilterChip(
-                      label: c.label,
-                      selected: _range == c.id,
-                      onTap: () => setState(() {
-                        _range = c.id;
-                        _page = 0;
-                      }),
                     ),
                     const SizedBox(width: 8),
                   ],
-                  SqFilterChip(
-                    label: _range == _ViewerRange.custom && _customRange != null
-                        ? '${DateFormat('MMM d').format(_customRange!.start)}–${DateFormat('MMM d').format(_customRange!.end)}'
-                        : (sw ? 'Tarehe' : 'Custom'),
-                    selected: _range == _ViewerRange.custom,
-                    onTap: _pickCustomRange,
-                  ),
-                  const SizedBox(width: 8),
+                  if (!isGraphical && options.isNotEmpty) ...[
+                    SqFilterChip(
+                      label: activeSelection ??
+                          (sw ? 'Chuja: Zote' : 'Filter: All'),
+                      selected: activeSelection != null,
+                      onTap: () =>
+                          _openSelectionSheet(options, activeSelection, sw),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (!isGraphical && localizedTable.columns.length > 2)
+                    SqFilterChip(
+                      label: sw
+                          ? 'Safu (${effectiveCols.length})'
+                          : 'Columns (${effectiveCols.length})',
+                      selected: _hiddenColumns.isNotEmpty,
+                      onTap: () => _openColumnsSheet(localizedTable, sw),
+                    ),
                 ],
-                if (!isGraphical && options.isNotEmpty) ...[
-                  SqFilterChip(
-                    label: activeSelection ?? (sw ? 'Chuja: Zote' : 'Filter: All'),
-                    selected: activeSelection != null,
-                    onTap: () => _openSelectionSheet(options, activeSelection, sw),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                if (!isGraphical && localizedTable.columns.length > 2)
-                  SqFilterChip(
-                    label: sw ? 'Safu (${effectiveCols.length})' : 'Columns (${effectiveCols.length})',
-                    selected: _hiddenColumns.isNotEmpty,
-                    onTap: () => _openColumnsSheet(localizedTable, sw),
-                  ),
-              ],
+              ),
             ),
-          ),
-          Divider(height: 1, thickness: 1, color: SqColors.divider),
+            Divider(height: 1, thickness: 1, color: SqColors.divider),
+          ],
 
           if (isGraphical)
             Expanded(

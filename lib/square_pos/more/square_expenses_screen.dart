@@ -78,289 +78,14 @@ class _SquareExpensesScreenState extends State<SquareExpensesScreen> {
   Future<void> _openExpenseForm([Expense? existing]) async {
     final store = context.read<PosLocalStore>();
     final sw = store.languageCode == 'sw';
-    final currency = store.profile.currency;
-    final showTaxField =
-        store.taxSettings.trackExpenseTax || (existing?.taxAmount ?? 0) > 0;
-
-    final titleCtrl = TextEditingController(text: existing?.title ?? '');
-    final amountCtrl = TextEditingController(
-      text: existing != null ? existing.amount.toStringAsFixed(0) : '',
-    );
-    final taxCtrl = TextEditingController(
-      text: existing != null && existing.taxAmount > 0
-          ? existing.taxAmount.toStringAsFixed(0)
-          : '',
-    );
-    final vendorCtrl = TextEditingController(text: existing?.vendor ?? '');
-    final notesCtrl = TextEditingController(text: existing?.notes ?? '');
-    String category = existing != null && _categories.contains(existing.category)
-        ? existing.category
-        : _categories.first;
-    String method = existing != null && _methods.contains(existing.paymentMethod)
-        ? existing.paymentMethod
-        : _methods.first;
-    DateTime date = existing?.date ?? DateTime.now();
-    ExpenseStatus status = existing?.status ?? ExpenseStatus.approved;
-    String? receiptPath = existing?.receiptPath;
-
-    final saved = await showModalBottomSheet<Expense>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: SqColors.surface,
-      builder: (sheetCtx) => SqSheetScope(
-        disposables: [titleCtrl, amountCtrl, taxCtrl, vendorCtrl, notesCtrl],
-        builder: (sheetCtx) => StatefulBuilder(
-        builder: (sheetCtx, setSheet) {
-          final bottomInset = MediaQuery.viewInsetsOf(sheetCtx).bottom;
-          return Padding(
-            padding: EdgeInsets.only(bottom: bottomInset),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.90,
-              ),
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SqModalHeader(
-                      title: existing == null
-                          ? (sw ? 'Ongeza matumizi' : 'Add expense')
-                          : (sw ? 'Hariri matumizi' : 'Edit expense'),
-                      actionLabel: sw ? 'Hifadhi' : 'Save',
-                      onAction: () {
-                        final title = titleCtrl.text.trim();
-                        final amt = double.tryParse(
-                              amountCtrl.text.trim().replaceAll(',', ''),
-                            ) ??
-                            0;
-                        final taxAmt = double.tryParse(
-                              taxCtrl.text.trim().replaceAll(',', ''),
-                            ) ??
-                            0;
-                        if (title.isEmpty || amt <= 0) {
-                          showSqToast(
-                            sheetCtx,
-                            sw
-                                ? 'Weka kichwa na kiasi sahihi'
-                                : 'Enter title and valid amount',
-                            isError: true,
-                          );
-                          return;
-                        }
-                        Navigator.of(sheetCtx).pop(
-                          Expense(
-                            id: existing?.id,
-                            title: title,
-                            amount: amt,
-                            category: category,
-                            paymentMethod: method,
-                            date: date,
-                            vendor: vendorCtrl.text.trim(),
-                            taxAmount: taxAmt < 0 ? 0 : taxAmt,
-                            receiptPath: receiptPath,
-                            status: status,
-                            notes: notesCtrl.text.trim().isEmpty
-                                ? null
-                                : notesCtrl.text.trim(),
-                            createdAt: existing?.createdAt,
-                          ),
-                        );
-                      },
-                    ),
-                    Flexible(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            TextField(
-                              controller: titleCtrl,
-                              autofocus: existing == null,
-                              textInputAction: TextInputAction.next,
-                              decoration: InputDecoration(
-                                labelText:
-                                    sw ? 'Maelezo *' : 'Expense title *',
-                                hintText: sw
-                                    ? 'Mfano: Umeme, Usafiri'
-                                    : 'e.g., Electricity bill',
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: amountCtrl,
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                      decimal: true,
-                                    ),
-                                    style:
-                                        SqText.rowAmount.copyWith(fontSize: 16),
-                                    decoration: InputDecoration(
-                                      labelText: sw ? 'Kiasi *' : 'Amount *',
-                                      prefixText: '$currency ',
-                                    ),
-                                  ),
-                                ),
-                                if (showTaxField) ...[
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: taxCtrl,
-                                      keyboardType:
-                                          const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
-                                      style: SqText.rowAmount,
-                                      decoration: InputDecoration(
-                                        labelText: sw
-                                            ? 'Kodi (VAT)'
-                                            : 'Input tax',
-                                        prefixText: '$currency ',
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            SqRow(
-                              minHeight: 50,
-                              title: sw ? 'Tarehe' : 'Date',
-                              trailingText:
-                                  DateFormat('MMM d, yyyy').format(date),
-                              showChevron: true,
-                              onTap: () async {
-                                final picked = await showDatePicker(
-                                  context: sheetCtx,
-                                  initialDate: date,
-                                  firstDate: DateTime(2020),
-                                  lastDate: DateTime.now().add(
-                                    const Duration(days: 30),
-                                  ),
-                                );
-                                if (picked != null) {
-                                  setSheet(() => date = picked);
-                                }
-                              },
-                            ),
-                            const SizedBox(height: 14),
-                            Text(sw ? 'KUNDI' : 'CATEGORY',
-                                style: SqText.sectionLabel),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final c in _categories)
-                                  SqFilterChip(
-                                    label: c,
-                                    selected: category == c,
-                                    onTap: () => setSheet(() => category = c),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 14),
-                            Text(sw ? 'NJIA YA MALIPO' : 'PAYMENT METHOD',
-                                style: SqText.sectionLabel),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final m in _methods)
-                                  SqFilterChip(
-                                    label: m,
-                                    selected: method == m,
-                                    onTap: () => setSheet(() => method = m),
-                                  ),
-                              ],
-                            ),
-                            if (existing != null &&
-                                existing.status != ExpenseStatus.approved) ...[
-                              const SizedBox(height: 14),
-                              Text(sw ? 'HALI' : 'STATUS',
-                                  style: SqText.sectionLabel),
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  for (final st in ExpenseStatus.values)
-                                    SqFilterChip(
-                                      label: st.localized(sw),
-                                      selected: status == st,
-                                      onTap: () => setSheet(() => status = st),
-                                    ),
-                                ],
-                              ),
-                            ],
-                            const SizedBox(height: 14),
-                            TextField(
-                              controller: vendorCtrl,
-                              decoration: InputDecoration(
-                                labelText: sw
-                                    ? 'Muuzaji / Mlipwaji'
-                                    : 'Vendor (optional)',
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: notesCtrl,
-                              decoration: InputDecoration(
-                                labelText: sw
-                                    ? 'Maelezo zaidi'
-                                    : 'Notes (optional)',
-                              ),
-                            ),
-                            const SizedBox(height: 14),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: SqOutlinedActionButton(
-                                    height: 42,
-                                    label: receiptPath != null
-                                        ? (sw
-                                            ? 'Badili risiti'
-                                            : 'Change receipt photo')
-                                        : (sw
-                                            ? '+ Ambatanisha risiti'
-                                            : '+ Attach receipt'),
-                                    onPressed: () async {
-                                      final path = await _pickReceiptImage(
-                                        ImageSource.gallery,
-                                      );
-                                      if (path != null) {
-                                        setSheet(() => receiptPath = path);
-                                      }
-                                    },
-                                  ),
-                                ),
-                                if (receiptPath != null) ...[
-                                  const SizedBox(width: 8),
-                                  SqCircleButton(
-                                    icon: SqIcons.delete,
-                                    iconColor: SqColors.negativeFg,
-                                    onTap: () =>
-                                        setSheet(() => receiptPath = null),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
+    final saved = await Navigator.of(context).push<Expense>(
+      MaterialPageRoute<Expense>(
+        builder: (_) => SquareExpenseFormScreen(
+          existing: existing,
+          categories: _categories,
+          methods: _methods,
+          onPickReceipt: _pickReceiptImage,
+        ),
       ),
     );
 
@@ -791,6 +516,539 @@ class _SquareExpensesScreenState extends State<SquareExpensesScreen> {
                       );
                     },
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ExpenseExtraDetails {
+  const ExpenseExtraDetails({
+    required this.date,
+    required this.vendor,
+    required this.taxAmount,
+    required this.notes,
+    required this.receiptPath,
+    required this.status,
+  });
+
+  final DateTime date;
+  final String vendor;
+  final String taxAmount;
+  final String notes;
+  final String? receiptPath;
+  final ExpenseStatus status;
+}
+
+/// Clean, minimal Add / Edit Expense screen:
+/// Keeps Title, Amount, Category, and Payment Method upfront so recording an
+/// everyday shop expense takes 3 seconds. Date, Vendor, Input tax, Notes,
+/// Receipt photo, and Status live on `SquareExpenseMoreScreen`.
+class SquareExpenseFormScreen extends StatefulWidget {
+  const SquareExpenseFormScreen({
+    super.key,
+    this.existing,
+    required this.categories,
+    required this.methods,
+    required this.onPickReceipt,
+  });
+
+  final Expense? existing;
+  final List<String> categories;
+  final List<String> methods;
+  final Future<String?> Function(ImageSource source) onPickReceipt;
+
+  @override
+  State<SquareExpenseFormScreen> createState() =>
+      _SquareExpenseFormScreenState();
+}
+
+class _SquareExpenseFormScreenState extends State<SquareExpenseFormScreen> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _amountCtrl;
+  late String _category;
+  late String _method;
+  late DateTime _date;
+  late String _vendor;
+  late String _taxAmount;
+  late String _notes;
+  String? _receiptPath;
+  late ExpenseStatus _status;
+
+  bool get _isEdit => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _titleCtrl = TextEditingController(text: e?.title ?? '');
+    _amountCtrl = TextEditingController(
+      text: e != null ? e.amount.toStringAsFixed(0) : '',
+    );
+    _category = e != null && widget.categories.contains(e.category)
+        ? e.category
+        : widget.categories.first;
+    _method = e != null && widget.methods.contains(e.paymentMethod)
+        ? e.paymentMethod
+        : widget.methods.first;
+    _date = e?.date ?? DateTime.now();
+    _vendor = e?.vendor ?? '';
+    _taxAmount =
+        e != null && e.taxAmount > 0 ? e.taxAmount.toStringAsFixed(0) : '';
+    _notes = e?.notes ?? '';
+    _receiptPath = e?.receiptPath;
+    _status = e?.status ?? ExpenseStatus.approved;
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _amountCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickOption({
+    required String title,
+    required List<String> options,
+    required String current,
+    required ValueChanged<String> onPicked,
+  }) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: SqColors.surface,
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SqModalHeader(title: title),
+            for (var i = 0; i < options.length; i++)
+              SqRow(
+                title: options[i],
+                trailing: current == options[i]
+                    ? Icon(SqIcons.check, size: 20, color: SqColors.ink)
+                    : null,
+                showDivider: i < options.length - 1,
+                onTap: () => Navigator.of(sheetCtx).pop(options[i]),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && mounted) {
+      onPicked(picked);
+    }
+  }
+
+  Future<void> _openMoreDetails(bool showTaxField) async {
+    final res = await Navigator.of(context).push<ExpenseExtraDetails>(
+      MaterialPageRoute<ExpenseExtraDetails>(
+        builder: (_) => SquareExpenseMoreScreen(
+          initial: ExpenseExtraDetails(
+            date: _date,
+            vendor: _vendor,
+            taxAmount: _taxAmount,
+            notes: _notes,
+            receiptPath: _receiptPath,
+            status: _status,
+          ),
+          showTaxField: showTaxField,
+          showStatusField:
+              _isEdit && widget.existing!.status != ExpenseStatus.approved,
+          onPickReceipt: widget.onPickReceipt,
+        ),
+      ),
+    );
+    if (res == null || !mounted) return;
+    setState(() {
+      _date = res.date;
+      _vendor = res.vendor;
+      _taxAmount = res.taxAmount;
+      _notes = res.notes;
+      _receiptPath = res.receiptPath;
+      _status = res.status;
+    });
+  }
+
+  String _moreSummary(bool sw) {
+    final parts = <String>[DateFormat('MMM d, y').format(_date)];
+    if (_vendor.trim().isNotEmpty) parts.add(_vendor.trim());
+    if (_receiptPath != null) {
+      parts.add(sw ? 'Risiti imeambatanishwa' : 'Receipt attached');
+    }
+    if (_notes.trim().isNotEmpty) parts.add(_notes.trim());
+    return parts.join(' · ');
+  }
+
+  void _save(bool sw) {
+    final title = _titleCtrl.text.trim();
+    final amt =
+        double.tryParse(_amountCtrl.text.trim().replaceAll(',', '')) ?? 0;
+    final taxAmt =
+        double.tryParse(_taxAmount.trim().replaceAll(',', '')) ?? 0;
+    if (title.isEmpty || amt <= 0) {
+      showSqToast(
+        context,
+        sw ? 'Weka kichwa na kiasi sahihi' : 'Enter title and valid amount',
+        isError: true,
+      );
+      return;
+    }
+    Navigator.of(context).pop(
+      Expense(
+        id: widget.existing?.id,
+        title: title,
+        amount: amt,
+        category: _category,
+        paymentMethod: _method,
+        date: _date,
+        vendor: _vendor.trim(),
+        taxAmount: taxAmt < 0 ? 0 : taxAmt,
+        receiptPath: _receiptPath,
+        status: _status,
+        notes: _notes.trim().isEmpty ? null : _notes.trim(),
+        createdAt: widget.existing?.createdAt,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
+    final store = context.watch<PosLocalStore>();
+    final sw = store.languageCode == 'sw';
+    final currency = store.profile.currency;
+    final showTaxField = store.taxSettings.trackExpenseTax ||
+        (widget.existing?.taxAmount ?? 0) > 0;
+
+    return Scaffold(
+      backgroundColor: SqColors.canvas,
+      body: Column(
+        children: [
+          SqModalHeader(
+            title: _isEdit
+                ? (sw ? 'Hariri matumizi' : 'Edit expense')
+                : (sw ? 'Ongeza matumizi' : 'Add expense'),
+            actionLabel: sw ? 'Hifadhi' : 'Save',
+            onAction: () => _save(sw),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 24),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: _titleCtrl,
+                        autofocus: !_isEdit,
+                        textCapitalization: TextCapitalization.sentences,
+                        textInputAction: TextInputAction.next,
+                        decoration: InputDecoration(
+                          labelText: sw ? 'Maelezo *' : 'Expense title *',
+                          hintText: sw
+                              ? 'Mfano: Umeme, Usafiri'
+                              : 'e.g., Electricity bill',
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _amountCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        textInputAction: TextInputAction.done,
+                        style: SqText.rowAmount.copyWith(fontSize: 16),
+                        decoration: InputDecoration(
+                          labelText: sw ? 'Kiasi *' : 'Amount *',
+                          prefixText: '$currency ',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, thickness: 1, color: SqColors.hairline),
+                SqRow(
+                  leading: Icon(
+                    Icons.folder_outlined,
+                    size: 20,
+                    color: SqColors.ink,
+                  ),
+                  title: sw ? 'Kundi' : 'Category',
+                  trailing: Text(_category, style: SqText.rowSubtitle),
+                  showChevron: true,
+                  onTap: () => _pickOption(
+                    title: sw ? 'Chagua kundi' : 'Category',
+                    options: widget.categories,
+                    current: _category,
+                    onPicked: (v) => setState(() => _category = v),
+                  ),
+                ),
+                SqRow(
+                  leading: Icon(
+                    SqIcons.cash,
+                    size: 20,
+                    color: SqColors.ink,
+                  ),
+                  title: sw ? 'Njia ya malipo' : 'Payment method',
+                  trailing: Text(_method, style: SqText.rowSubtitle),
+                  showChevron: true,
+                  onTap: () => _pickOption(
+                    title: sw ? 'Njia ya malipo' : 'Payment method',
+                    options: widget.methods,
+                    current: _method,
+                    onPicked: (v) => setState(() => _method = v),
+                  ),
+                ),
+                SqRow(
+                  minHeight: 64,
+                  leading: Icon(
+                    Icons.tune_rounded,
+                    size: 20,
+                    color: SqColors.ink,
+                  ),
+                  title: sw ? 'Maelezo zaidi' : 'More details',
+                  subtitle: _moreSummary(sw),
+                  showChevron: true,
+                  showDivider: false,
+                  onTap: () => _openMoreDetails(showTaxField),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              color: SqColors.canvas,
+              border: Border(top: BorderSide(color: SqColors.divider)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: SqPrimaryPillButton(
+                  label: _isEdit
+                      ? (sw ? 'Hifadhi mabadiliko' : 'Save changes')
+                      : (sw ? 'Hifadhi matumizi' : 'Save expense'),
+                  onPressed: () => _save(sw),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dedicated supporting screen for optional expense fields:
+/// Date, Vendor, Input tax, Notes, Receipt photo, and Approval status.
+class SquareExpenseMoreScreen extends StatefulWidget {
+  const SquareExpenseMoreScreen({
+    super.key,
+    required this.initial,
+    required this.showTaxField,
+    required this.showStatusField,
+    required this.onPickReceipt,
+  });
+
+  final ExpenseExtraDetails initial;
+  final bool showTaxField;
+  final bool showStatusField;
+  final Future<String?> Function(ImageSource source) onPickReceipt;
+
+  @override
+  State<SquareExpenseMoreScreen> createState() =>
+      _SquareExpenseMoreScreenState();
+}
+
+class _SquareExpenseMoreScreenState extends State<SquareExpenseMoreScreen> {
+  late DateTime _date;
+  late final TextEditingController _vendorCtrl;
+  late final TextEditingController _taxCtrl;
+  late final TextEditingController _notesCtrl;
+  String? _receiptPath;
+  late ExpenseStatus _status;
+
+  @override
+  void initState() {
+    super.initState();
+    _date = widget.initial.date;
+    _vendorCtrl = TextEditingController(text: widget.initial.vendor);
+    _taxCtrl = TextEditingController(text: widget.initial.taxAmount);
+    _notesCtrl = TextEditingController(text: widget.initial.notes);
+    _receiptPath = widget.initial.receiptPath;
+    _status = widget.initial.status;
+  }
+
+  @override
+  void dispose() {
+    _vendorCtrl.dispose();
+    _taxCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    Navigator.of(context).pop(
+      ExpenseExtraDetails(
+        date: _date,
+        vendor: _vendorCtrl.text.trim(),
+        taxAmount: _taxCtrl.text.trim(),
+        notes: _notesCtrl.text.trim(),
+        receiptPath: _receiptPath,
+        status: _status,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
+    final store = context.watch<PosLocalStore>();
+    final sw = store.languageCode == 'sw';
+    final currency = store.profile.currency;
+
+    return Scaffold(
+      backgroundColor: SqColors.canvas,
+      body: Column(
+        children: [
+          SqModalHeader(
+            title: sw ? 'Maelezo zaidi' : 'More details',
+            useBack: true,
+            actionLabel: sw ? 'Tayari' : 'Done',
+            onAction: _done,
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 32),
+              children: [
+                SqRow(
+                  minHeight: 54,
+                  title: sw ? 'Tarehe' : 'Date',
+                  trailingText: DateFormat('MMM d, yyyy').format(_date),
+                  showChevron: true,
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _date,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now().add(const Duration(days: 30)),
+                    );
+                    if (picked != null && mounted) {
+                      setState(() => _date = picked);
+                    }
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (widget.showTaxField) ...[
+                        TextField(
+                          controller: _taxCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          style: SqText.rowAmount,
+                          decoration: InputDecoration(
+                            labelText: sw ? 'Kodi (VAT)' : 'Input tax',
+                            prefixText: '$currency ',
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextField(
+                        controller: _vendorCtrl,
+                        decoration: InputDecoration(
+                          labelText:
+                              sw ? 'Muuzaji / Mlipwaji' : 'Vendor (optional)',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _notesCtrl,
+                        maxLines: 2,
+                        decoration: InputDecoration(
+                          labelText:
+                              sw ? 'Maelezo zaidi' : 'Notes (optional)',
+                        ),
+                      ),
+                      if (widget.showStatusField) ...[
+                        const SizedBox(height: 16),
+                        Text(sw ? 'HALI' : 'STATUS', style: SqText.sectionLabel),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final st in ExpenseStatus.values)
+                              SqFilterChip(
+                                label: st.localized(sw),
+                                selected: _status == st,
+                                onTap: () => setState(() => _status = st),
+                              ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SqOutlinedActionButton(
+                              height: 42,
+                              label: _receiptPath != null
+                                  ? (sw
+                                      ? 'Badili picha ya risiti'
+                                      : 'Change receipt photo')
+                                  : (sw
+                                      ? '+ Ambatanisha risiti'
+                                      : '+ Attach receipt'),
+                              onPressed: () async {
+                                final path = await widget.onPickReceipt(
+                                  ImageSource.gallery,
+                                );
+                                if (path != null && mounted) {
+                                  setState(() => _receiptPath = path);
+                                }
+                              },
+                            ),
+                          ),
+                          if (_receiptPath != null) ...[
+                            const SizedBox(width: 8),
+                            SqCircleButton(
+                              icon: SqIcons.delete,
+                              iconColor: SqColors.negativeFg,
+                              onTap: () => setState(() => _receiptPath = null),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              color: SqColors.canvas,
+              border: Border(top: BorderSide(color: SqColors.divider)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: SqPrimaryPillButton(
+                  label: sw ? 'Tumia maelezo' : 'Apply details',
+                  onPressed: _done,
+                ),
+              ),
+            ),
           ),
         ],
       ),

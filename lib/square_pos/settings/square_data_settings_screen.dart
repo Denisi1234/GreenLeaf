@@ -1,17 +1,17 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../service/app_crash_reporter.dart';
-import '../../service/daily_sales_report_service.dart';
 import '../../service/pos_local_store.dart';
 import '../core/square_core.dart';
 
+/// Clean Data & Backup settings screen:
+/// Sync, local backup, JSON export, reload, and diagnostics.
 class SquareDataSettingsScreen extends StatefulWidget {
   const SquareDataSettingsScreen({super.key});
 
@@ -21,22 +21,7 @@ class SquareDataSettingsScreen extends StatefulWidget {
 }
 
 class _SquareDataSettingsScreenState extends State<SquareDataSettingsScreen> {
-  final _phone = TextEditingController();
   bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _phone.text = DailySalesReportService.resolveRecipientPhone(
-      context.read<PosLocalStore>(),
-    );
-  }
-
-  @override
-  void dispose() {
-    _phone.dispose();
-    super.dispose();
-  }
 
   Future<void> _run(Future<void> Function() action, {String? message}) async {
     if (_busy ||
@@ -52,45 +37,6 @@ class _SquareDataSettingsScreenState extends State<SquareDataSettingsScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _sendDailySms(PosLocalStore store) async {
-    final phone = _phone.text.trim();
-    if (phone != store.storePreferences.ownerSmsPhone) {
-      await store.setOwnerSmsPhone(phone);
-    }
-    final result = await store.sendDailySmsNow(
-      overridePhone: phone.isEmpty ? null : phone,
-    );
-    if (!mounted) return;
-
-    final text = result.smsText;
-    final target = result.targetPhone;
-    if (!result.deliveredByServer && text != null && target != null) {
-      final sms = Uri(
-        scheme: 'sms',
-        path: target,
-        query: 'body=${Uri.encodeComponent(text)}',
-      );
-      var opened = false;
-      try {
-        opened = await launchUrl(sms, mode: LaunchMode.externalApplication);
-      } on PlatformException {
-        // A device without an SMS composer can still share the prepared report.
-      } on MissingPluginException {
-        // Desktop builds may have no launcher registered.
-      }
-      if (!opened && mounted) {
-        final box = context.findRenderObject()! as RenderBox;
-        await SharePlus.instance.share(
-          ShareParams(
-            text: text,
-            sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
-          ),
-        );
-      }
-    }
-    if (mounted) showSqToast(context, result.message, isError: !result.success);
   }
 
   Future<void> _exportBackup(PosLocalStore store) async {
@@ -252,24 +198,16 @@ class _SquareDataSettingsScreenState extends State<SquareDataSettingsScreen> {
   Widget build(BuildContext context) {
     SqThemeScope.watch(context);
     final store = context.watch<PosLocalStore>();
-    final prefs = store.storePreferences;
     final sw = store.languageCode == 'sw';
     final canManage = store.hasPermission('System Settings');
     String t(String en, String swahili) => sw ? swahili : en;
-    final times = <String>{
-      '18:00',
-      '19:00',
-      '20:00',
-      '21:00',
-      '22:00',
-      prefs.dailySmsTime,
-    }.toList()..sort();
 
     return Scaffold(
+      backgroundColor: SqColors.canvas,
       body: Column(
         children: [
           SqTopBar(
-            title: t('Data & reports', 'Data na ripoti'),
+            title: t('Data & backup', 'Data na nakala'),
             showBack: true,
           ),
           if (_busy) const SqSkeletonBar(),
@@ -278,99 +216,6 @@ class _SquareDataSettingsScreenState extends State<SquareDataSettingsScreen> {
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 24),
                 children: [
-                  SqSectionHeader(
-                    title: t('DAILY SMS REPORT', 'RIPOTI YA SMS YA KILA SIKU'),
-                    subtleBackground: true,
-                  ),
-                  SqSwitchRow(
-                    title: t('Send automatically', 'Tuma kiotomatiki'),
-                    value: prefs.autoDailySmsReport,
-                    onChanged: (value) {
-                      if (_busy) return;
-                      _run(
-                        () => store.setStorePreferences(
-                          store.storePreferences.copyWith(
-                            autoDailySmsReport: value,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        TextField(
-                          controller: _phone,
-                          enabled: !_busy,
-                          keyboardType: TextInputType.phone,
-                          onSubmitted: (v) => _run(
-                            () => store.setOwnerSmsPhone(v.trim()),
-                            message: t('SMS number saved', 'Namba imehifadhiwa'),
-                          ),
-                          decoration: InputDecoration(
-                            labelText: t(
-                              'Owner phone number',
-                              'Namba ya simu ya mmiliki',
-                            ),
-                            suffixIcon: IconButton(
-                              icon: Icon(SqIcons.check,
-                                  size: 18, color: SqColors.ink),
-                              tooltip: t('Save number', 'Hifadhi namba'),
-                              onPressed: _busy
-                                  ? null
-                                  : () => _run(
-                                        () => store.setOwnerSmsPhone(
-                                            _phone.text.trim()),
-                                        message: t(
-                                          'SMS number saved',
-                                          'Namba imehifadhiwa',
-                                        ),
-                                      ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        DropdownButtonFormField<String>(
-                          key: ValueKey(prefs.dailySmsTime),
-                          initialValue: prefs.dailySmsTime,
-                          decoration: InputDecoration(
-                            labelText: t(
-                              'Delivery time (EAT)',
-                              'Muda wa kutuma (EAT)',
-                            ),
-                          ),
-                          items: [
-                            for (final time in times)
-                              DropdownMenuItem(value: time, child: Text(time)),
-                          ],
-                          onChanged: _busy
-                              ? null
-                              : (time) {
-                                  if (time == null) return;
-                                  _run(
-                                    () => store.setStorePreferences(
-                                      store.storePreferences.copyWith(
-                                        dailySmsTime: time,
-                                      ),
-                                    ),
-                                  );
-                                },
-                        ),
-                        const SizedBox(height: 12),
-                        SqPrimaryPillButton(
-                          label: t(
-                            'Send daily report via SMS',
-                            'Tuma ripoti kwa SMS',
-                          ),
-                          onPressed: _busy
-                              ? null
-                              : () => _run(() => _sendDailySms(store)),
-                        ),
-                      ],
-                    ),
-                  ),
                   SqSectionHeader(
                     title: t('SYNC & BACKUP', 'USAWAZISHAJI NA NAKALA'),
                     subtleBackground: true,
@@ -414,19 +259,9 @@ class _SquareDataSettingsScreenState extends State<SquareDataSettingsScreen> {
                         : () => _run(() => _exportBackup(store)),
                   ),
                   SqRow(
-                    leading: Icon(Icons.bug_report_outlined,
-                        size: 20, color: SqColors.ink),
-                    title: t('Export diagnostic log', 'Hamisha ripoti ya hitilafu'),
-                    showChevron: true,
-                    onTap: _busy
-                        ? null
-                        : () => _run(() => _exportDiagnostics(store)),
-                  ),
-                  SqRow(
                     leading: Icon(Icons.refresh_rounded,
                         size: 20, color: SqColors.ink),
                     title: t('Reload local data', 'Pakia data upya'),
-                    showDivider: false,
                     showChevron: true,
                     onTap: _busy
                         ? null
@@ -437,6 +272,16 @@ class _SquareDataSettingsScreenState extends State<SquareDataSettingsScreen> {
                               'Data ya ndani imesasishwa',
                             ),
                           ),
+                  ),
+                  SqRow(
+                    leading: Icon(Icons.bug_report_outlined,
+                        size: 20, color: SqColors.ink),
+                    title: t('Export diagnostic log', 'Hamisha ripoti ya hitilafu'),
+                    showDivider: false,
+                    showChevron: true,
+                    onTap: _busy
+                        ? null
+                        : () => _run(() => _exportDiagnostics(store)),
                   ),
                 ],
               ),

@@ -904,15 +904,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Balanced'), findsOneWidget);
 
-      // 3. Receipt Settings (auto-print + all 4 newly exposed toggles)
+      // 3. Receipt Settings (clean printer setup + dedicated Receipt layout screen)
       await tester.pumpWidget(wrap(store, const SquareReceiptSettingsScreen()));
       await tester.pumpAndSettle();
       expect(find.text('Auto-print receipt after each sale'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Discount line'), 250);
+      await tester.tap(find.text('Customize receipt layout'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Discount line'),
+        250,
+        scrollable: find
+            .descendant(
+              of: find.byType(SquareReceiptLayoutScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       expect(find.text('Receipt number'), findsOneWidget);
       expect(find.text('Date & time'), findsOneWidget);
       expect(find.text('Item count'), findsOneWidget);
       expect(find.text('Discount line'), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
 
       // 4. Tax Settings (trackExpenseTax)
       await tester.pumpWidget(wrap(store, const SquareTaxSettingsScreen()));
@@ -951,25 +964,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Critical'), findsOneWidget);
 
-      // 7. Item Editor favorites & clean retail fields (no tax-exempt, quick portions, or bulk pack)
+      // 7. Item Editor minimal main screen + supporting Item Options screen
       await tester.pumpWidget(
         wrap(store, const SquareItemEditorScreen(nextCode: 'P001')),
       );
       await tester.pumpAndSettle();
-      final editorVerticalScroll = find
+      expect(find.text('More options'), findsOneWidget);
+      expect(find.text('Tax-exempt item'), findsNothing);
+      expect(find.text('QUICK PORTIONS (OPTIONAL)'), findsNothing);
+      expect(find.text('BULK PACK / CARTON (OPTIONAL)'), findsNothing);
+
+      await tester.tap(find.text('More options'));
+      await tester.pumpAndSettle();
+      final advVerticalScroll = find
           .byWidgetPredicate(
             (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
           )
           .first;
       await tester.scrollUntilVisible(
-        find.text('INVENTORY'),
+        find.text('Pin to Checkout Favorites'),
         250,
-        scrollable: editorVerticalScroll,
+        scrollable: advVerticalScroll,
       );
       expect(find.text('Pin to Checkout Favorites'), findsOneWidget);
-      expect(find.text('Tax-exempt item'), findsNothing);
-      expect(find.text('QUICK PORTIONS (OPTIONAL)'), findsNothing);
-      expect(find.text('BULK PACK / CARTON (OPTIONAL)'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1575,7 +1592,9 @@ void main() {
         find.widgetWithText(TextField, 'Phone number *'),
         '0712111222',
       );
-      await tester.drag(find.byType(ListView), const Offset(0, -350));
+      await tester.tap(find.text('More details'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).last, const Offset(0, -350));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.widgetWithText(TextField, 'Debit amount'),
@@ -1585,6 +1604,8 @@ void main() {
         find.widgetWithText(TextField, 'Debit note (optional)'),
         'Opening credit',
       );
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 

@@ -8,9 +8,8 @@ import 'square_auth_flows.dart';
 import 'square_login_screen.dart';
 import 'square_onboarding_wizard.dart';
 
-/// Root Square Auth, Onboarding & Shell router.
-/// Routes cold starts into the full authentic Square POS Mobile onboarding:
-/// Welcome -> 4-Step Setup Wizard (Account -> Business -> Mode -> Register) -> AppShell.
+/// Root Square Auth & Shell router:
+/// Welcome -> Single-screen Create Store (or Sign In) -> AppShell.
 class SquareAuthGate extends StatefulWidget {
   const SquareAuthGate({super.key});
 
@@ -50,8 +49,8 @@ class _SquareAuthGateState extends State<SquareAuthGate> {
     }
     _wasLoggedIn = auth.isLoggedIn;
 
-    // Keep the user inside the 4-step Square Onboarding Wizard even after
-    // Step 1 creates and signs in their owner account, until Step 4 finishes.
+    // Keep the user on the single-screen Create Store form until profile & store
+    // setup completes, then land directly on Checkout.
     if (_inSetupWizard) {
       return SquareOnboardingWizard(
         onFinished: () {

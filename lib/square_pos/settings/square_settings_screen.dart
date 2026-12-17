@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../service/pos_local_store.dart';
 import '../core/square_core.dart';
+import '../more/square_online_store_screen.dart';
 import 'square_app_preferences_screen.dart';
 import 'square_business_profile_screen.dart';
 import 'square_data_settings_screen.dart';
@@ -56,11 +57,24 @@ class SquareSettingsScreen extends StatelessWidget {
                     leading: Icon(SqIcons.store, size: 20, color: SqColors.ink),
                     title: sw ? 'Taarifa za biashara' : 'Business Profile',
                     subtitle: store.profile.storeName.isNotEmpty
-                        ? '${store.profile.storeName} · ${store.profile.currency}'
-                        : store.profile.currency,
+                        ? '${store.profile.storeName} · ${store.businessPreset.label(sw)} · ${store.profile.currency}'
+                        : '${store.businessPreset.label(sw)} · ${store.profile.currency}',
                     showChevron: true,
                     onTap: () =>
                         _push(context, const SquareBusinessProfileScreen()),
+                  ),
+                  SqRow(
+                    leading: Icon(SqIcons.onlineStore,
+                        size: 20, color: SqColors.ink),
+                    title: sw
+                        ? 'Duka Mtandaoni & Upatikanaji'
+                        : 'Online Store & Availability',
+                    subtitle: prefs.marketplaceEnabled
+                        ? '${store.storeAvailabilityStatus.label(sw)} · ${prefs.serviceArea}'
+                        : (sw ? 'Imefichwa mtandaoni' : 'Hidden online'),
+                    showChevron: true,
+                    onTap: () =>
+                        _push(context, const SquareOnlineStoreScreen()),
                   ),
                   SqRow(
                     leading: Icon(Icons.location_on_outlined,
@@ -133,7 +147,7 @@ class SquareSettingsScreen extends StatelessWidget {
                   SqRow(
                     leading:
                         Icon(Icons.sync_rounded, size: 20, color: SqColors.ink),
-                    title: sw ? 'Data na ripoti' : 'Data & reports',
+                    title: sw ? 'Data na nakala' : 'Data & backup',
                     showChevron: true,
                     onTap: () =>
                         _push(context, const SquareDataSettingsScreen()),

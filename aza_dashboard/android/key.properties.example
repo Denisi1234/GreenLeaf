@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties and place your Play Store keystore at android/app/upload-keystore.jks
+# Never commit android/key.properties or *.jks files to version control.
+storePassword=REPLACE_WITH_STORE_PASSWORD
+keyPassword=REPLACE_WITH_KEY_PASSWORD
+keyAlias=upload
+storeFile=upload-keystore.jks

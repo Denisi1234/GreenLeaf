@@ -93,7 +93,7 @@ void main() {
   });
 
   testWidgets(
-      'SquareReportsHubScreen includes Graphical, Accounting, and Multi-Store sections',
+      'SquareReportsHubScreen keeps essentials calm and navigates to dedicated category screens',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -111,35 +111,20 @@ void main() {
 
     expect(find.text('ESSENTIAL REPORTS'), findsOneWidget);
     expect(find.text('BROWSE BY CATEGORY'), findsOneWidget);
-    expect(find.text('Graphical Reports'), findsOneWidget);
-    expect(find.text('Charts'), findsOneWidget);
-    expect(find.text('Expand all'), findsOneWidget);
+    expect(find.text('Expand all'), findsNothing);
     expect(find.text('Sales Chart'), findsNothing);
+    // Single-store dukas don't see Multi-Store clutter on the main hub
+    expect(find.text('Multi-Store Reports'), findsNothing);
 
-    // Inline expand & collapse of report group section
+    await tester.scrollUntilVisible(
+      find.text('Graphical Reports'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.tap(find.text('Graphical Reports'));
     await tester.pumpAndSettle();
-    expect(find.text('Sales Chart'), findsOneWidget);
-    await tester.tap(find.text('Graphical Reports'));
-    await tester.pumpAndSettle();
-    expect(find.text('Sales Chart'), findsNothing);
 
-    // Expand all / Collapse all action
-    await tester.tap(find.text('Expand all'));
-    await tester.pumpAndSettle();
-    expect(find.text('Collapse all'), findsOneWidget);
-    await tester.tap(find.text('Collapse all'));
-    await tester.pumpAndSettle();
-    expect(find.text('Expand all'), findsOneWidget);
-
-    await tester.drag(find.byType(ListView).first, const Offset(-350, 0));
-    await tester.pumpAndSettle();
-    expect(find.text('Multi-Store'), findsOneWidget);
-
-    await tester.drag(find.byType(ListView).first, const Offset(350, 0));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Charts'));
-    await tester.pumpAndSettle();
+    expect(find.byType(SquareReportCategoryScreen), findsOneWidget);
     expect(find.text('Sales Chart'), findsOneWidget);
     await tester.tap(find.text('Sales Chart'));
     await tester.pumpAndSettle();

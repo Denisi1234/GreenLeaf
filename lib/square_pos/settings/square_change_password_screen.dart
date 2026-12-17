@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../service/pos_local_store.dart';
+import '../auth/square_password_strength.dart';
 import '../core/square_core.dart';
 
 /// Brand-new 100% Square POS Mobile Change Password screen.
@@ -113,7 +114,6 @@ class _SquareChangePasswordScreenState
     SqThemeScope.watch(context);
     final sw =
         context.select<PosLocalStore, bool>((s) => s.languageCode == 'sw');
-    final nextLen = _nextCtrl.text.length;
 
     return Scaffold(
       backgroundColor: SqColors.canvas,
@@ -151,7 +151,6 @@ class _SquareChangePasswordScreenState
                 TextField(
                   controller: _currentCtrl,
                   obscureText: _obscureCurrent,
-                  keyboardType: TextInputType.visiblePassword,
                   enableSuggestions: false,
                   autocorrect: false,
                   decoration: InputDecoration(
@@ -173,10 +172,8 @@ class _SquareChangePasswordScreenState
                 TextField(
                   controller: _nextCtrl,
                   obscureText: _obscureNext,
-                  keyboardType: TextInputType.visiblePassword,
                   enableSuggestions: false,
                   autocorrect: false,
-                  onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     labelText: sw ? 'Nenosiri jipya' : 'New password',
                     suffixIcon: IconButton(
@@ -196,10 +193,8 @@ class _SquareChangePasswordScreenState
                 TextField(
                   controller: _confirmCtrl,
                   obscureText: _obscureConfirm,
-                  keyboardType: TextInputType.visiblePassword,
                   enableSuggestions: false,
                   autocorrect: false,
-                  onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     labelText:
                         sw ? 'Thibitisha nenosiri jipya' : 'Confirm password',
@@ -217,48 +212,19 @@ class _SquareChangePasswordScreenState
                   ),
                 ),
                 const SizedBox(height: 16),
-                _RuleRow(
-                  met: nextLen >= 6,
-                  label: sw ? 'Herufi 6 au zaidi' : 'At least 6 characters',
-                ),
-                const SizedBox(height: 6),
-                _RuleRow(
-                  met: _nextCtrl.text.isNotEmpty &&
-                      _nextCtrl.text == _confirmCtrl.text,
-                  label: sw ? 'Manenosiri yanafanana' : 'Passwords match',
+                ListenableBuilder(
+                  listenable: Listenable.merge([_nextCtrl, _confirmCtrl]),
+                  builder: (context, _) => SqPasswordStrengthIndicator(
+                    password: _nextCtrl.text,
+                    confirmPassword: _confirmCtrl.text,
+                    isSwahili: sw,
+                  ),
                 ),
               ],
             ),
           ),
         ],
       ),
-    );
-  }
-}
-
-class _RuleRow extends StatelessWidget {
-  const _RuleRow({required this.met, required this.label});
-
-  final bool met;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(
-          met ? SqIcons.check : Icons.circle_outlined,
-          size: 16,
-          color: met ? SqColors.positiveFg : SqColors.inkTertiary,
-        ),
-        const SizedBox(width: 8),
-        Text(
-          label,
-          style: SqText.rowSubtitle.copyWith(
-            color: met ? SqColors.ink : SqColors.inkSecondary,
-          ),
-        ),
-      ],
     );
   }
 }

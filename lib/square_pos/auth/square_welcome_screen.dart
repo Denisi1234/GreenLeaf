@@ -44,7 +44,7 @@ class SquareWelcomeScreen extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           SqSecondaryPillButton(
-            label: sw ? 'Fungua akaunti' : 'Create account',
+            label: sw ? 'Fungua duka' : 'Create store',
             onPressed: onCreateAccount,
           ),
         ],

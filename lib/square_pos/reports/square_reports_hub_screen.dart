@@ -8,11 +8,12 @@ import '../../utils/currency_formatter.dart';
 import '../core/square_core.dart';
 import 'square_report_viewer_screen.dart';
 
-/// Organized Square POS Mobile "All Reports" Hub:
-/// - Instant search across all reports
-/// - Category filter chips (`All`, `Essential`, `Charts`, `Summary`, ...)
-/// - Default view: compact live store snapshot + Essential Reports + collapsible
-///   report group sections (expand/collapse per group or all at once)
+/// Clean, calm "All Reports" directory designed for immediate first-time clarity:
+/// - Instant search across every report
+/// - 5 plain-language Essential Reports upfront (Sales, Items, Low stock, Profit & Loss, Cash Up)
+/// - Clean category navigation rows that each open a dedicated `SquareReportCategoryScreen`
+///   (instead of dumping 60+ reports or giant accordions onto one screen)
+/// - Automatically hides Multi-Store branch reports for single-shop dukas
 class SquareReportsHubScreen extends StatefulWidget {
   const SquareReportsHubScreen({
     super.key,
@@ -28,12 +29,9 @@ class SquareReportsHubScreen extends StatefulWidget {
 class _SquareReportsHubScreenState extends State<SquareReportsHubScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _query = '';
-  late String _selectedChip = widget.initialChip.toLowerCase();
-  final Set<String> _expandedGroups = <String>{};
 
   static const Set<ReportData> _essentialSet = <ReportData>{
     ReportData.sales,
-    ReportData.salesDetail,
     ReportData.items,
     ReportData.lowInventory,
     ReportData.profitLoss,
@@ -46,6 +44,19 @@ class _SquareReportsHubScreenState extends State<SquareReportsHubScreen> {
     super.dispose();
   }
 
+  static ReportGroup? _groupFromChip(String chip) {
+    return switch (chip.trim().toLowerCase()) {
+      'graphical' || 'charts' => ReportGroup.graphical,
+      'summary' => ReportGroup.summary,
+      'detailed' => ReportGroup.detailed,
+      'inventory' => ReportGroup.inventory,
+      'accounting' => ReportGroup.accounting,
+      'operations' => ReportGroup.operations,
+      'multistore' || 'multi-store' => ReportGroup.multiStore,
+      _ => null,
+    };
+  }
+
   void _openReport(PosReport report) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -54,7 +65,368 @@ class _SquareReportsHubScreenState extends State<SquareReportsHubScreen> {
     );
   }
 
-  IconData _iconForGroup(ReportGroup group) {
+  void _openCategory(ReportGroup group) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SquareReportCategoryScreen(group: group),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final directGroup = _groupFromChip(widget.initialChip);
+    if (directGroup != null) {
+      return SquareReportCategoryScreen(group: directGroup);
+    }
+
+    SqThemeScope.watch(context);
+    final store = context.watch<PosLocalStore>();
+    final strings = AppStrings.of(store.languageCode);
+    final sw = strings.isSwahili;
+    final currency = store.profile.currency;
+    final storeCount = store.stores.length;
+    final stats = _ReportQuickStats.compute(store);
+    final q = _query.trim().toLowerCase();
+
+    final visibleGroups = <ReportGroup>[
+      ReportGroup.summary,
+      ReportGroup.inventory,
+      ReportGroup.detailed,
+      ReportGroup.graphical,
+      ReportGroup.operations,
+      ReportGroup.accounting,
+      if (storeCount > 1) ReportGroup.multiStore,
+    ];
+
+    final essentialReports = <PosReport>[
+      for (final r in posReports)
+        if (_essentialSet.contains(r.data) && !r.chart) r,
+    ];
+
+    final searchResults = q.isEmpty
+        ? const <PosReport>[]
+        : posReports.where((r) {
+            return r.title.toLowerCase().contains(q) ||
+                strings.text(r.title).toLowerCase().contains(q) ||
+                r.group.label.toLowerCase().contains(q) ||
+                strings.text(r.group.label).toLowerCase().contains(q) ||
+                _ReportHubMeta.subtitleForReport(r, sw).toLowerCase().contains(q);
+          }).toList();
+
+    return Scaffold(
+      backgroundColor: SqColors.canvas,
+      body: Column(
+        children: [
+          SqTopBar(
+            title: sw ? 'Ripoti zote' : 'All Reports',
+            showBack: true,
+            showDivider: false,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: SqSearchField(
+              controller: _searchCtrl,
+              hintText: sw ? 'Tafuta ripoti' : 'Search reports',
+              onChanged: (v) => setState(() => _query = v),
+              onClear: () => setState(() => _query = ''),
+            ),
+          ),
+          Divider(height: 1, thickness: 1, color: SqColors.divider),
+          Expanded(
+            child: q.isNotEmpty
+                ? searchResults.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              sw ? 'Hakuna ripoti' : 'No matching reports',
+                              style: SqText.rowSubtitle.copyWith(fontSize: 15),
+                            ),
+                            const SizedBox(height: 8),
+                            TextButton(
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _query = '');
+                              },
+                              child: Text(
+                                sw ? 'Ondoa utafutaji' : 'Clear search',
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 32),
+                        itemCount: searchResults.length,
+                        itemBuilder: (_, index) {
+                          final r = searchResults[index];
+                          final desc = _ReportHubMeta.subtitleForReport(r, sw);
+                          final subtitle = desc.isEmpty
+                              ? strings.text(r.group.label)
+                              : '${strings.text(r.group.label)} · $desc';
+                          return _ReportHubRow(
+                            title: strings.text(r.title),
+                            subtitle: subtitle,
+                            icon: _ReportHubMeta.iconForReport(r),
+                            trailingText: _ReportHubMeta.trailingForReport(
+                              r,
+                              store,
+                              sw,
+                              stats,
+                              currency,
+                            ),
+                            showDivider: index < searchResults.length - 1,
+                            onTap: () => _openReport(r),
+                          );
+                        },
+                      )
+                : ListView(
+                    padding: const EdgeInsets.only(bottom: 32),
+                    children: [
+                      SqSectionHeader(
+                        title: sw ? 'RIPOTI MUHIMU' : 'ESSENTIAL REPORTS',
+                        subtleBackground: true,
+                      ),
+                      for (var i = 0; i < essentialReports.length; i++)
+                        _ReportHubRow(
+                          title: strings.text(essentialReports[i].title),
+                          subtitle: _ReportHubMeta.subtitleForReport(
+                            essentialReports[i],
+                            sw,
+                          ),
+                          icon: _ReportHubMeta.iconForReport(
+                            essentialReports[i],
+                          ),
+                          trailingText: _ReportHubMeta.trailingForReport(
+                            essentialReports[i],
+                            store,
+                            sw,
+                            stats,
+                            currency,
+                          ),
+                          showDivider: i < essentialReports.length - 1,
+                          onTap: () => _openReport(essentialReports[i]),
+                        ),
+                      SqSectionHeader(
+                        title: sw ? 'MAKUNDI YA RIPOTI' : 'BROWSE BY CATEGORY',
+                        subtleBackground: true,
+                      ),
+                      for (var i = 0; i < visibleGroups.length; i++) ...[
+                        Builder(
+                          builder: (_) {
+                            final group = visibleGroups[i];
+                            final count = posReports
+                                .where((r) => r.group == group)
+                                .length;
+                            return SqRow(
+                              minHeight: 62,
+                              leading: Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: SqColors.controlFill,
+                                  borderRadius:
+                                      BorderRadius.circular(SqRadius.md),
+                                ),
+                                child: Icon(
+                                  _ReportHubMeta.iconForGroup(group),
+                                  size: 18,
+                                  color: SqColors.ink,
+                                ),
+                              ),
+                              title: strings.text(group.label),
+                              subtitle: _ReportHubMeta.subtitleForGroup(
+                                group,
+                                sw,
+                                storeCount,
+                              ),
+                              trailing: Text(
+                                '$count',
+                                style: SqText.rowSubtitle,
+                              ),
+                              showChevron: true,
+                              showDivider: i < visibleGroups.length - 1,
+                              onTap: () => _openCategory(group),
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dedicated supporting screen showing reports for a single category cleanly
+/// without overwhelming the user with the full 60+ report catalog.
+class SquareReportCategoryScreen extends StatefulWidget {
+  const SquareReportCategoryScreen({super.key, required this.group});
+
+  final ReportGroup group;
+
+  @override
+  State<SquareReportCategoryScreen> createState() =>
+      _SquareReportCategoryScreenState();
+}
+
+class _SquareReportCategoryScreenState
+    extends State<SquareReportCategoryScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
+    final store = context.watch<PosLocalStore>();
+    final strings = AppStrings.of(store.languageCode);
+    final sw = strings.isSwahili;
+    final currency = store.profile.currency;
+    final stats = _ReportQuickStats.compute(store);
+
+    final allInGroup =
+        posReports.where((r) => r.group == widget.group).toList();
+    final q = _query.trim().toLowerCase();
+    final visible = q.isEmpty
+        ? allInGroup
+        : allInGroup.where((r) {
+            return r.title.toLowerCase().contains(q) ||
+                strings.text(r.title).toLowerCase().contains(q) ||
+                _ReportHubMeta.subtitleForReport(r, sw)
+                    .toLowerCase()
+                    .contains(q);
+          }).toList();
+
+    return Scaffold(
+      backgroundColor: SqColors.canvas,
+      body: Column(
+        children: [
+          SqTopBar(
+            title: strings.text(widget.group.label),
+            subtitle: _ReportHubMeta.subtitleForGroup(
+              widget.group,
+              sw,
+              store.stores.length,
+            ),
+            showBack: true,
+            showDivider: allInGroup.length <= 6,
+          ),
+          if (allInGroup.length > 6) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: SqSearchField(
+                controller: _searchCtrl,
+                hintText: sw ? 'Tafuta katika kundi hili' : 'Search category',
+                onChanged: (v) => setState(() => _query = v),
+                onClear: () => setState(() => _query = ''),
+              ),
+            ),
+            Divider(height: 1, thickness: 1, color: SqColors.divider),
+          ],
+          Expanded(
+            child: visible.isEmpty
+                ? Center(
+                    child: Text(
+                      sw ? 'Hakuna ripoti' : 'No matching reports',
+                      style: SqText.rowSubtitle.copyWith(fontSize: 15),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.only(bottom: 32),
+                    itemCount: visible.length,
+                    itemBuilder: (_, index) {
+                      final r = visible[index];
+                      return _ReportHubRow(
+                        title: strings.text(r.title),
+                        subtitle: _ReportHubMeta.subtitleForReport(r, sw),
+                        icon: _ReportHubMeta.iconForReport(r),
+                        trailingText: _ReportHubMeta.trailingForReport(
+                          r,
+                          store,
+                          sw,
+                          stats,
+                          currency,
+                        ),
+                        showDivider: index < visible.length - 1,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                SquareReportViewerScreen(report: r),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReportQuickStats {
+  const _ReportQuickStats({
+    required this.todaySales,
+    required this.lowCount,
+    required this.outCount,
+    required this.expiringCount,
+  });
+
+  final double todaySales;
+  final int lowCount;
+  final int outCount;
+  final int expiringCount;
+
+  static _ReportQuickStats compute(PosLocalStore store) {
+    final now = DateTime.now();
+    var todaySales = 0.0;
+    for (final o in store.orders) {
+      if (o.isReversed) continue;
+      final dt = DateTime.tryParse(o.dateTime);
+      if (dt != null &&
+          dt.year == now.year &&
+          dt.month == now.month &&
+          dt.day == now.day) {
+        todaySales += o.total;
+      }
+    }
+    final threshold = store.storePreferences.lowStockThreshold;
+    var lowCount = 0;
+    var outCount = 0;
+    var expiringCount = 0;
+    for (final item in store.inventory) {
+      if (item.trackStock && !item.isAmountOnly) {
+        if (item.stockCount <= 0) {
+          outCount++;
+        } else if (item.stockCount <= threshold) {
+          lowCount++;
+        }
+      }
+      if (item.isExpired || item.isExpiringSoon) {
+        expiringCount++;
+      }
+    }
+    return _ReportQuickStats(
+      todaySales: todaySales,
+      lowCount: lowCount,
+      outCount: outCount,
+      expiringCount: expiringCount,
+    );
+  }
+}
+
+class _ReportHubMeta {
+  static IconData iconForGroup(ReportGroup group) {
     return switch (group) {
       ReportGroup.graphical => Icons.bar_chart_rounded,
       ReportGroup.summary => Icons.summarize_outlined,
@@ -66,11 +438,11 @@ class _SquareReportsHubScreenState extends State<SquareReportsHubScreen> {
     };
   }
 
-  String _subtitleForGroup(ReportGroup group, bool sw, int storeCount) {
+  static String subtitleForGroup(ReportGroup group, bool sw, int storeCount) {
     return switch (group) {
       ReportGroup.graphical => sw
-          ? 'Chati za pau, mistari na duara za kulinganisha'
-          : 'Interactive bar, line & donut charts',
+          ? 'Chati za pau, mistari na duara'
+          : 'Visual bar, line & donut charts',
       ReportGroup.summary => sw
           ? 'Mauzo, makundi, bidhaa, wahudumu na kodi'
           : 'Sales, categories, items, staff & taxes',
@@ -78,33 +450,21 @@ class _SquareReportsHubScreenState extends State<SquareReportsHubScreen> {
           ? 'Risiti moja moja, wateja na wasambazaji'
           : 'Line-by-line receipts, customers & suppliers',
       ReportGroup.inventory => sw
-          ? 'Hali ya stoo, bidhaa chache na tarehe za kuisha'
+          ? 'Hali ya stoo, bidhaa chache na kuisha muda'
           : 'Stock levels, low stock & expiry alerts',
       ReportGroup.accounting => sw
-          ? 'Faida na hasara, mizania, leja na zamu za droo'
+          ? 'Faida na hasara, mizania, leja na zamu'
           : 'P&L, balance sheet, trial balance & shifts',
       ReportGroup.operations => sw
-          ? 'Mauzo kwa saa, siku, mikopo na thamani ya stoo'
-          : 'Hourly, weekday, average basket & credit',
+          ? 'Saa za kilele, siku, mikopo na wastani wa kapu'
+          : 'Peak hours, weekdays, average basket & credit',
       ReportGroup.multiStore => sw
           ? 'Linganisha mauzo, stoo na faida ($storeCount maduka)'
-          : 'Cross-branch sales, stock & scorecards ($storeCount ${storeCount == 1 ? 'store' : 'stores'})',
+          : 'Compare sales, stock & profit ($storeCount stores)',
     };
   }
 
-  String _shortChipLabel(ReportGroup group, bool sw) {
-    return switch (group) {
-      ReportGroup.graphical => sw ? 'Chati' : 'Charts',
-      ReportGroup.summary => sw ? 'Muhtasari' : 'Summary',
-      ReportGroup.detailed => sw ? 'Maelezo' : 'Detailed',
-      ReportGroup.inventory => sw ? 'Stoo' : 'Inventory',
-      ReportGroup.accounting => sw ? 'Uhasibu' : 'Accounting',
-      ReportGroup.operations => sw ? 'Uendeshaji' : 'Operations',
-      ReportGroup.multiStore => sw ? 'Maduka mengi' : 'Multi-Store',
-    };
-  }
-
-  IconData _iconForReport(PosReport report) {
+  static IconData iconForReport(PosReport report) {
     if (report.chart && report.group == ReportGroup.graphical) {
       return Icons.bar_chart_rounded;
     }
@@ -159,7 +519,7 @@ class _SquareReportsHubScreenState extends State<SquareReportsHubScreen> {
     };
   }
 
-  String _subtitleForReport(PosReport report, bool sw) {
+  static String subtitleForReport(PosReport report, bool sw) {
     if (report.chart && report.group == ReportGroup.graphical) {
       return sw ? 'Mwonekano wa chati ya uchambuzi' : 'Visual chart breakdown';
     }
@@ -215,42 +575,46 @@ class _SquareReportsHubScreenState extends State<SquareReportsHubScreen> {
       ReportData.taxCompliance ||
       ReportData.taxes ||
       ReportData.salesTaxes =>
-        sw ? 'Kodi iliyokusanywa na kodi ya matumizi' : 'Collected VAT & tax breakdown',
+        sw
+            ? 'Kodi iliyokusanywa na kodi ya matumizi'
+            : 'Collected VAT & tax breakdown',
       ReportData.cashUp || ReportData.shifts || ReportData.registers => sw
           ? 'Hesabu ya droo, tofauti na zamu'
-          : 'Shift floats, drops & cash variance',
-      ReportData.expenses ||
-      ReportData.expenseDetail ||
-      ReportData.expensePayments =>
-        sw ? 'Matumizi ya uendeshaji kwa kundi/njia' : 'Operating spend by category & method',
-      ReportData.customers ||
-      ReportData.customerDetail ||
-      ReportData.newCustomers =>
-        sw ? 'Wateja wanaonunua zaidi na historia' : 'Top buyers, spend & order history',
+          : 'Drawer totals, variance & shifts',
+      ReportData.customers || ReportData.customerDetail => sw
+          ? 'Historia ya manunuzi na salio la mteja'
+          : 'Customer spend, visits & history',
       ReportData.balances || ReportData.creditSales => sw
-          ? 'Daftari la mikopo na madeni ya wateja'
-          : 'Customer credit ledger & unpaid balances',
+          ? 'Madeni ya wateja na mauzo ya mkopo'
+          : 'Open balances & credit sales',
+      ReportData.newCustomers => sw
+          ? 'Wateja wapya waliosajiliwa'
+          : 'New customers added in period',
       ReportData.suppliers ||
       ReportData.supplierDetail ||
       ReportData.receivings =>
-        sw ? 'Manunuzi na mizigo kutoka wasambazaji' : 'Supplier deliveries & purchase totals',
+        sw
+            ? 'Mizigo iliyopokelewa na madeni ya wasambazaji'
+            : 'Goods received & payables by supplier',
       ReportData.employees || ReportData.employeeDetail => sw
-          ? 'Utendaji wa mauzo kwa kila mhudumu'
-          : 'Sales & order count per staff member',
+          ? 'Mauzo na utendaji wa kila mhudumu'
+          : 'Sales & ticket performance by staff',
+      ReportData.expenses ||
+      ReportData.expenseDetail ||
+      ReportData.expensePayments =>
+        sw
+            ? 'Matumizi kwa kundi na njia ya malipo'
+            : 'Spending by category & payment method',
+      ReportData.payments => sw
+          ? 'Fedha taslimu, pesa za simu, kadi na mkopo'
+          : 'Cash, mobile money, card & credit split',
       ReportData.discounts ||
       ReportData.discountDetail ||
       ReportData.discountedItems =>
-        sw ? 'Punguzo zilizotolewa kwa mauzo' : 'Discounts applied across receipts',
-      ReportData.payments => sw
-          ? 'Taslimu, Simu, Kadi na Mikopo'
-          : 'Cash, mobile money, card & credit mix',
-      ReportData.location => sw
-          ? 'Mapato na faida ya tawi hili'
-          : 'Store-level sales & profit summary',
-      ReportData.hourly ||
-      ReportData.weekdays ||
-      ReportData.monthly =>
-        sw ? 'Muda wenye mauzo mengi zaidi' : 'Peak sales hours, days & months',
+        sw ? 'Punguzo zilizotolewa kwa oda na bidhaa' : 'Discounts given across orders',
+      ReportData.hourly || ReportData.weekdays || ReportData.monthly => sw
+          ? 'Muda wenye mauzo mengi zaidi'
+          : 'Peak sales hours, days & months',
       ReportData.averageBasket => sw
           ? 'Wastani wa thamani na idadi kwa risiti'
           : 'Average receipt value & items/sale',
@@ -260,521 +624,25 @@ class _SquareReportsHubScreenState extends State<SquareReportsHubScreen> {
     };
   }
 
-  String? _trailingForReport(
+  static String? trailingForReport(
     PosReport report,
     PosLocalStore store,
     bool sw,
-    int lowCount,
-    int outCount,
-    int expiringCount,
-    double todaySales,
+    _ReportQuickStats stats,
     String currency,
   ) {
     if (report.group == ReportGroup.graphical) {
       return sw ? 'Chati' : 'Chart';
     }
     return switch (report.data) {
-      ReportData.sales => formatMoney(todaySales, currency),
-      ReportData.lowInventory => '$lowCount',
-      ReportData.outOfStock => '$outCount',
-      ReportData.expiringStock => '$expiringCount',
+      ReportData.sales => formatMoney(stats.todaySales, currency),
+      ReportData.lowInventory => '${stats.lowCount}',
+      ReportData.outOfStock => '${stats.outCount}',
+      ReportData.expiringStock => '${stats.expiringCount}',
       ReportData.items || ReportData.inventory => '${store.inventory.length}',
       ReportData.balances => '${store.debtorCount}',
-      _ => report.isMultiStore
-          ? '${store.stores.length}'
-          : null,
+      _ => report.isMultiStore ? '${store.stores.length}' : null,
     };
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    SqThemeScope.watch(context);
-    final store = context.watch<PosLocalStore>();
-    final strings = AppStrings.of(store.languageCode);
-    final sw = strings.isSwahili;
-    final currency = store.profile.currency;
-    final storeCount = store.stores.length;
-
-    final q = _query.trim().toLowerCase();
-
-    final now = DateTime.now();
-    var todaySales = 0.0;
-    for (final o in store.orders) {
-      if (o.isReversed) continue;
-      final dt = DateTime.tryParse(o.dateTime);
-      if (dt != null &&
-          dt.year == now.year &&
-          dt.month == now.month &&
-          dt.day == now.day) {
-        todaySales += o.total;
-      }
-    }
-    final threshold = store.storePreferences.lowStockThreshold;
-    var lowCount = 0;
-    var outCount = 0;
-    var expiringCount = 0;
-    for (final item in store.inventory) {
-      if (item.trackStock && !item.isAmountOnly) {
-        if (item.stockCount <= 0) {
-          outCount++;
-        } else if (item.stockCount <= threshold) {
-          lowCount++;
-        }
-      }
-      if (item.isExpired || item.isExpiringSoon) {
-        expiringCount++;
-      }
-    }
-    final openCredit = store.customers.fold<double>(
-      0,
-      (sum, c) => sum + (c.debitBalance > 0 ? c.debitBalance : 0),
-    );
-
-    final sections = <({String id, ReportGroup group, String label})>[
-      for (final group in ReportGroup.values)
-        (
-          id: switch (group) {
-            ReportGroup.graphical => 'graphical',
-            ReportGroup.summary => 'summary',
-            ReportGroup.detailed => 'detailed',
-            ReportGroup.inventory => 'inventory',
-            ReportGroup.accounting => 'accounting',
-            ReportGroup.operations => 'operations',
-            ReportGroup.multiStore => 'multistore',
-          },
-          group: group,
-          label: strings.text(group.label),
-        ),
-    ];
-
-    final essentialReports = <PosReport>[
-      for (final r in posReports)
-        if (_essentialSet.contains(r.data) && !r.chart) r,
-    ];
-
-    bool matchesQuery(PosReport r) {
-      if (q.isEmpty) return true;
-      return r.title.toLowerCase().contains(q) ||
-          strings.text(r.title).toLowerCase().contains(q) ||
-          r.group.label.toLowerCase().contains(q) ||
-          strings.text(r.group.label).toLowerCase().contains(q) ||
-          _subtitleForReport(r, sw).toLowerCase().contains(q);
-    }
-
-    // Filtered flat list used only when searching or inside a chosen category chip.
-    final List<PosReport> filteredReports;
-    if (q.isNotEmpty) {
-      filteredReports = [
-        for (final r in posReports)
-          if ((_selectedChip == 'all' ||
-                  (_selectedChip == 'essential' &&
-                      _essentialSet.contains(r.data) &&
-                      !r.chart) ||
-                  sections.any(
-                    (s) => s.id == _selectedChip && r.group == s.group,
-                  )) &&
-              matchesQuery(r))
-            r,
-      ];
-    } else if (_selectedChip == 'essential') {
-      filteredReports = essentialReports;
-    } else if (_selectedChip != 'all') {
-      final needle = _selectedChip.toLowerCase();
-      final match = sections.where((s) => s.id == needle);
-      filteredReports = match.isEmpty
-          ? const <PosReport>[]
-          : posReports.where((r) => r.group == match.first.group).toList();
-    } else {
-      filteredReports = const <PosReport>[];
-    }
-
-    final isHubOverview = _selectedChip == 'all' && q.isEmpty;
-    final allGroupsExpanded = sections.every((s) => _expandedGroups.contains(s.id));
-
-    Widget buildReportRow(
-      PosReport report, {
-      required bool showDivider,
-      bool includeGroupPrefix = false,
-    }) {
-      final desc = _subtitleForReport(report, sw);
-      final subtitle = includeGroupPrefix
-          ? '${strings.text(report.group.label)} · $desc'
-          : desc;
-      return _ReportHubRow(
-        title: strings.text(report.title),
-        subtitle: subtitle,
-        icon: _iconForReport(report),
-        trailingText: _trailingForReport(
-          report,
-          store,
-          sw,
-          lowCount,
-          outCount,
-          expiringCount,
-          todaySales,
-          currency,
-        ),
-        showDivider: showDivider,
-        onTap: () => _openReport(report),
-      );
-    }
-
-    return Scaffold(
-      backgroundColor: SqColors.canvas,
-      body: Column(
-        children: [
-          SqTopBar(
-            title: sw ? 'Ripoti zote' : 'All Reports',
-            showBack: true,
-            showDivider: false,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: SqSearchField(
-              controller: _searchCtrl,
-              hintText: sw
-                  ? 'Tafuta ripoti (${posReports.length})'
-                  : 'Search ${posReports.length} reports',
-              onChanged: (v) => setState(() => _query = v),
-              onClear: () => setState(() => _query = ''),
-            ),
-          ),
-          SizedBox(
-            height: SqSize.chipBarHeight,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              children: [
-                SqFilterChip(
-                  label: sw ? 'Zote' : 'All',
-                  selected: _selectedChip == 'all',
-                  onTap: () => setState(() => _selectedChip = 'all'),
-                ),
-                const SizedBox(width: 8),
-                SqFilterChip(
-                  label: sw ? 'Muhimu' : 'Essential',
-                  selected: _selectedChip == 'essential',
-                  onTap: () => setState(() => _selectedChip = 'essential'),
-                ),
-                const SizedBox(width: 8),
-                for (final sec in sections) ...[
-                  SqFilterChip(
-                    label: _shortChipLabel(sec.group, sw),
-                    selected: _selectedChip == sec.id,
-                    onTap: () => setState(() => _selectedChip = sec.id),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-              ],
-            ),
-          ),
-          Divider(height: 1, thickness: 1, color: SqColors.divider),
-          Expanded(
-            child: isHubOverview
-                ? ListView(
-                    padding: const EdgeInsets.only(bottom: 32),
-                    children: [
-                      // 1. Live snapshot strip
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                        child: _ReportsSnapshotStrip(
-                          sw: sw,
-                          currency: currency,
-                          todaySales: todaySales,
-                          lowAndOutCount: lowCount + outCount,
-                          openCredit: openCredit,
-                          onTapSales: () => _openReport(
-                            posReports.firstWhere(
-                              (r) =>
-                                  r.data == ReportData.sales && !r.chart,
-                            ),
-                          ),
-                          onTapLowStock: () => _openReport(
-                            posReports.firstWhere(
-                              (r) => r.data == ReportData.lowInventory,
-                            ),
-                          ),
-                          onTapCredit: () => _openReport(
-                            posReports.firstWhere(
-                              (r) => r.data == ReportData.balances,
-                            ),
-                          ),
-                        ),
-                      ),
-
-                      // 2. Essential quick-access reports
-                      SqSectionHeader(
-                        title: sw ? 'RIPOTI MUHIMU' : 'ESSENTIAL REPORTS',
-                        subtleBackground: true,
-                      ),
-                      for (var i = 0; i < essentialReports.length; i++)
-                        buildReportRow(
-                          essentialReports[i],
-                          showDivider: i < essentialReports.length - 1,
-                        ),
-
-                      // 3. Collapsible report group sections
-                      SqSectionHeader(
-                        title: sw ? 'MAKUNDI YA RIPOTI' : 'BROWSE BY CATEGORY',
-                        subtleBackground: true,
-                        trailingWidget: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: SqSpace.sm,
-                                  vertical: 2,
-                                ),
-                                minimumSize: Size.zero,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed: () {
-                                setState(() {
-                                  if (allGroupsExpanded) {
-                                    _expandedGroups.clear();
-                                  } else {
-                                    _expandedGroups
-                                        .addAll(sections.map((s) => s.id));
-                                  }
-                                });
-                              },
-                              child: Text(
-                                allGroupsExpanded
-                                    ? (sw ? 'Kunja zote' : 'Collapse all')
-                                    : (sw ? 'Panua zote' : 'Expand all'),
-                                style: SqText.caption.copyWith(
-                                  color: SqColors.accentBlue,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: SqSpace.xs),
-                            Text(
-                              '${posReports.length}',
-                              style: SqText.sectionLabel,
-                            ),
-                          ],
-                        ),
-                      ),
-                      for (var i = 0; i < sections.length; i++)
-                        Builder(
-                          builder: (_) {
-                            final sec = sections[i];
-                            final groupReports = posReports
-                                .where((r) => r.group == sec.group)
-                                .toList();
-                            final expanded = _expandedGroups.contains(sec.id);
-                            return _CollapsibleReportGroupSection(
-                              title: sec.label,
-                              subtitle: _subtitleForGroup(
-                                sec.group,
-                                sw,
-                                storeCount,
-                              ),
-                              icon: _iconForGroup(sec.group),
-                              count: groupReports.length,
-                              expanded: expanded,
-                              sw: sw,
-                              showBottomDivider: i < sections.length - 1,
-                              onToggle: () {
-                                setState(() {
-                                  if (expanded) {
-                                    _expandedGroups.remove(sec.id);
-                                  } else {
-                                    _expandedGroups.add(sec.id);
-                                  }
-                                });
-                              },
-                              children: [
-                                for (var j = 0; j < groupReports.length; j++)
-                                  buildReportRow(
-                                    groupReports[j],
-                                    showDivider: j < groupReports.length - 1,
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                    ],
-                  )
-                : filteredReports.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              sw ? 'Hakuna ripoti' : 'No matching reports',
-                              style: SqText.rowSubtitle.copyWith(fontSize: 15),
-                            ),
-                            if (_selectedChip != 'all' || q.isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              TextButton(
-                                onPressed: () {
-                                  _searchCtrl.clear();
-                                  setState(() {
-                                    _query = '';
-                                    _selectedChip = 'all';
-                                  });
-                                },
-                                child: Text(
-                                  sw
-                                      ? 'Onyesha ripoti zote'
-                                      : 'Show all categories',
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.only(bottom: 28),
-                        itemCount: filteredReports.length +
-                            (_selectedChip != 'all' && q.isEmpty ? 1 : 0),
-                        itemBuilder: (context, index) {
-                          if (_selectedChip != 'all' &&
-                              q.isEmpty &&
-                              index == 0) {
-                            final headerLabel = _selectedChip == 'essential'
-                                ? (sw ? 'RIPOTI MUHIMU' : 'ESSENTIAL REPORTS')
-                                : sections
-                                    .firstWhere((s) => s.id == _selectedChip)
-                                    .label
-                                    .toUpperCase();
-                            return SqSectionHeader(
-                              title: headerLabel,
-                              subtleBackground: true,
-                              trailing: '${filteredReports.length}',
-                            );
-                          }
-                          final itemIdx = (_selectedChip != 'all' && q.isEmpty)
-                              ? index - 1
-                              : index;
-                          return buildReportRow(
-                            filteredReports[itemIdx],
-                            showDivider: itemIdx < filteredReports.length - 1,
-                            includeGroupPrefix: q.isNotEmpty,
-                          );
-                        },
-                      ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ReportsSnapshotStrip extends StatelessWidget {
-  const _ReportsSnapshotStrip({
-    required this.sw,
-    required this.currency,
-    required this.todaySales,
-    required this.lowAndOutCount,
-    required this.openCredit,
-    required this.onTapSales,
-    required this.onTapLowStock,
-    required this.onTapCredit,
-  });
-
-  final bool sw;
-  final String currency;
-  final double todaySales;
-  final int lowAndOutCount;
-  final double openCredit;
-  final VoidCallback onTapSales;
-  final VoidCallback onTapLowStock;
-  final VoidCallback onTapCredit;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: SqColors.surface,
-        borderRadius: BorderRadius.circular(SqRadius.md),
-        border: Border.all(color: SqColors.border),
-      ),
-      child: IntrinsicHeight(
-        child: Row(
-          children: [
-            Expanded(
-              child: _SnapshotTile(
-                label: sw ? 'Leo' : 'Today',
-                value: formatMoney(todaySales, currency),
-                onTap: onTapSales,
-              ),
-            ),
-            VerticalDivider(width: 1, thickness: 1, color: SqColors.divider),
-            Expanded(
-              child: _SnapshotTile(
-                label: sw ? 'Stoo ndogo' : 'Low stock',
-                value: '$lowAndOutCount',
-                valueColor:
-                    lowAndOutCount > 0 ? SqColors.warningFg : SqColors.ink,
-                onTap: onTapLowStock,
-              ),
-            ),
-            VerticalDivider(width: 1, thickness: 1, color: SqColors.divider),
-            Expanded(
-              child: _SnapshotTile(
-                label: sw ? 'Mikopo' : 'Credit',
-                value: formatMoney(openCredit, currency),
-                onTap: onTapCredit,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SnapshotTile extends StatelessWidget {
-  const _SnapshotTile({
-    required this.label,
-    required this.value,
-    this.valueColor,
-    required this.onTap,
-  });
-
-  final String label;
-  final String value;
-  final Color? valueColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: SqText.caption,
-            ),
-            const SizedBox(height: 3),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                maxLines: 1,
-                style: SqText.rowAmount.copyWith(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: valueColor ?? SqColors.ink,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
 
@@ -783,129 +651,45 @@ class _ReportHubRow extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.icon,
-    this.trailingText,
-    this.showDivider = true,
+    required this.showDivider,
     required this.onTap,
+    this.trailingText,
   });
 
   final String title;
   final String subtitle;
   final IconData icon;
-  final String? trailingText;
   final bool showDivider;
   final VoidCallback onTap;
+  final String? trailingText;
 
   @override
   Widget build(BuildContext context) {
     return SqRow(
-      minHeight: 58,
-      leading: Icon(icon, size: 20, color: SqColors.inkSecondary),
+      minHeight: 60,
+      leading: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: SqColors.controlFill,
+          borderRadius: BorderRadius.circular(SqRadius.md),
+        ),
+        child: Icon(icon, size: 18, color: SqColors.ink),
+      ),
       title: title,
-      subtitle: subtitle.isNotEmpty ? subtitle : null,
-      trailingText: trailingText,
-      showDivider: showDivider,
-      showChevron: true,
-      onTap: onTap,
-    );
-  }
-}
-
-class _CollapsibleReportGroupSection extends StatelessWidget {
-  const _CollapsibleReportGroupSection({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.count,
-    required this.expanded,
-    required this.sw,
-    required this.showBottomDivider,
-    required this.onToggle,
-    required this.children,
-  });
-
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final int count;
-  final bool expanded;
-  final bool sw;
-  final bool showBottomDivider;
-  final VoidCallback onToggle;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    SqThemeScope.watch(context);
-    final tooltip = expanded
-        ? (sw ? 'Kunja kundi' : 'Collapse section')
-        : (sw ? 'Panua kundi' : 'Expand section');
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SqRow(
-          minHeight: 62,
-          backgroundColor: expanded ? SqColors.surfaceSubtle : null,
-          leading: Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: SqColors.controlFill,
-              borderRadius: BorderRadius.circular(SqRadius.md),
-            ),
-            alignment: Alignment.center,
-            child: Icon(icon, size: 19, color: SqColors.ink),
-          ),
-          title: title,
-          subtitle: subtitle,
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('$count', style: SqText.rowSubtitle),
-              const SizedBox(width: SqSpace.sm),
-              Tooltip(
-                message: tooltip,
-                child: AnimatedRotation(
-                  turns: expanded ? 0.5 : 0.0,
-                  duration: SqMotion.medium,
-                  curve: SqMotion.curve,
-                  child: Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 20,
-                    color: SqColors.inkMuted,
-                  ),
-                ),
+      subtitle: subtitle.isEmpty ? null : subtitle,
+      trailing: trailingText == null
+          ? null
+          : Text(
+              trailingText!,
+              style: SqText.rowAmount.copyWith(
+                fontSize: 13,
+                color: SqColors.inkSecondary,
               ),
-            ],
-          ),
-          showChevron: false,
-          showDivider: expanded || showBottomDivider,
-          onTap: onToggle,
-        ),
-        AnimatedSize(
-          duration: SqMotion.medium,
-          curve: SqMotion.curve,
-          alignment: Alignment.topCenter,
-          child: expanded
-              ? Container(
-                  color: SqColors.surfaceSubtle,
-                  padding: const EdgeInsets.only(left: SqSpace.md),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ...children,
-                      if (showBottomDivider)
-                        Divider(
-                          height: 1,
-                          thickness: 1,
-                          color: SqColors.divider,
-                        ),
-                    ],
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
-      ],
+            ),
+      showChevron: true,
+      showDivider: showDivider,
+      onTap: onTap,
     );
   }
 }

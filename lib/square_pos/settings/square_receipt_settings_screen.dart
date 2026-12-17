@@ -8,7 +8,10 @@ import '../../service/thermal_printer_service.dart';
 import '../core/square_core.dart';
 import '../receipt/square_receipt_preview_screen.dart';
 
-/// Brand-new 100% Square POS Mobile Receipts & Thermal Printer settings screen.
+/// Clean Receipts & Printer settings screen:
+/// Keeps hardware printer pairing, paper width, and print toggles front and
+/// center while delegating receipt content fields & header/footer text to a
+/// dedicated supporting screen (`SquareReceiptLayoutScreen`).
 class SquareReceiptSettingsScreen extends StatefulWidget {
   const SquareReceiptSettingsScreen({super.key});
 
@@ -20,8 +23,6 @@ class SquareReceiptSettingsScreen extends StatefulWidget {
 class _SquareReceiptSettingsScreenState
     extends State<SquareReceiptSettingsScreen> {
   late ReceiptSettings _receipt;
-  late TextEditingController _headerCtrl;
-  late TextEditingController _footerCtrl;
   late int _paperMm;
   late bool _openDrawer;
   late bool _autoPrint;
@@ -35,20 +36,11 @@ class _SquareReceiptSettingsScreenState
     super.initState();
     final store = context.read<PosLocalStore>();
     _receipt = store.receiptSettings;
-    _headerCtrl = TextEditingController(text: _receipt.header);
-    _footerCtrl = TextEditingController(text: _receipt.footer);
     _paperMm = store.storePreferences.thermalPaperWidthMm;
     _openDrawer = store.storePreferences.openCashDrawerOnPrint;
     _autoPrint = store.storePreferences.autoPrintReceipt;
     _printerName = store.storePreferences.thermalPrinterName;
     _printerAddress = store.storePreferences.thermalPrinterAddress;
-  }
-
-  @override
-  void dispose() {
-    _headerCtrl.dispose();
-    _footerCtrl.dispose();
-    super.dispose();
   }
 
   Future<void> _pickPrinter() async {
@@ -58,6 +50,31 @@ class _SquareReceiptSettingsScreenState
       _printerName = picked.name;
       _printerAddress = picked.address;
     });
+  }
+
+  Future<void> _openReceiptLayout() async {
+    final updated = await Navigator.of(context).push<ReceiptSettings>(
+      MaterialPageRoute<ReceiptSettings>(
+        builder: (_) => SquareReceiptLayoutScreen(initial: _receipt),
+      ),
+    );
+    if (updated != null && mounted) {
+      setState(() => _receipt = updated);
+    }
+  }
+
+  int _enabledFieldsCount() {
+    var count = 0;
+    if (_receipt.showStoreContact) count++;
+    if (_receipt.showTaxId) count++;
+    if (_receipt.showCashier) count++;
+    if (_receipt.showCustomer) count++;
+    if (_receipt.showPaymentMethod) count++;
+    if (_receipt.showOrderNumber) count++;
+    if (_receipt.showDateTime) count++;
+    if (_receipt.showItemCount) count++;
+    if (_receipt.showDiscount) count++;
+    return count;
   }
 
   Future<void> _testPrint(PosLocalStore store, bool sw) async {
@@ -108,12 +125,7 @@ class _SquareReceiptSettingsScreenState
     final sw = store.languageCode == 'sw';
     setState(() => _saving = true);
     try {
-      await store.updateReceiptSettings(
-        _receipt.copyWith(
-          header: _headerCtrl.text.trim(),
-          footer: _footerCtrl.text.trim(),
-        ),
-      );
+      await store.updateReceiptSettings(_receipt);
       await store.setStorePreferences(
         store.storePreferences.copyWith(
           thermalPrinterName: _printerName,
@@ -141,6 +153,7 @@ class _SquareReceiptSettingsScreenState
     SqThemeScope.watch(context);
     final sw = context.select<PosLocalStore, bool>((s) => s.languageCode == 'sw');
     final hasPrinter = _printerAddress.trim().isNotEmpty;
+    final fieldCount = _enabledFieldsCount();
 
     return Scaffold(
       backgroundColor: SqColors.canvas,
@@ -156,18 +169,17 @@ class _SquareReceiptSettingsScreenState
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.only(bottom: 32),
+              padding: const EdgeInsets.only(bottom: 24),
               children: [
-                // Thermal Printer Section
-                Container(
-                  color: SqColors.canvas,
+                SqSectionHeader(
+                  title: sw ? 'PRINTA YA BLUETOOTH' : 'THERMAL PRINTER',
+                  subtleBackground: true,
+                ),
+                Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(sw ? 'PRINTA YA BLUETOOTH' : 'THERMAL PRINTER',
-                          style: SqText.sectionLabel),
-                      const SizedBox(height: 12),
                       Row(
                         children: [
                           Expanded(
@@ -185,13 +197,15 @@ class _SquareReceiptSettingsScreenState
                                   style: SqText.rowTitle,
                                 ),
                                 if (hasPrinter)
-                                  Text(_printerAddress,
-                                      style: SqText.rowSubtitle),
+                                  Text(
+                                    _printerAddress,
+                                    style: SqText.rowSubtitle,
+                                  ),
                               ],
                             ),
                           ),
                           SqSecondaryPillButton(
-                            height: 38,
+                            height: 36,
                             label: sw ? 'Chagua' : 'Select',
                             onPressed: _pickPrinter,
                           ),
@@ -241,8 +255,10 @@ class _SquareReceiptSettingsScreenState
                         ),
                       ],
                       const SizedBox(height: 16),
-                      Text(sw ? 'UKUBWA WA KARATASI' : 'PAPER WIDTH',
-                          style: SqText.sectionLabel),
+                      Text(
+                        sw ? 'UKUBWA WA KARATASI' : 'PAPER WIDTH',
+                        style: SqText.sectionLabel,
+                      ),
                       const SizedBox(height: 8),
                       Row(
                         children: [
@@ -262,6 +278,7 @@ class _SquareReceiptSettingsScreenState
                     ],
                   ),
                 ),
+                Divider(height: 1, thickness: 1, color: SqColors.hairline),
                 SqSwitchRow(
                   title: sw
                       ? 'Chapisha risiti kiotomatiki baada ya kuuza'
@@ -277,8 +294,113 @@ class _SquareReceiptSettingsScreenState
                   showDivider: false,
                   onChanged: (v) => setState(() => _openDrawer = v),
                 ),
+                SqSectionHeader(
+                  title: sw ? 'MUONEKANO WA RISITI' : 'RECEIPT DESIGN',
+                  subtleBackground: true,
+                ),
+                SqRow(
+                  minHeight: 62,
+                  leading: Icon(
+                    Icons.receipt_long_outlined,
+                    size: 20,
+                    color: SqColors.ink,
+                  ),
+                  title: sw
+                      ? 'Hariri maelezo ya risiti'
+                      : 'Customize receipt layout',
+                  subtitle: sw
+                      ? 'Vipengele $fieldCount vimewashwa · Kichwa na ujumbe wa mwisho'
+                      : '$fieldCount fields shown · Header & footer message',
+                  showChevron: true,
+                  showDivider: false,
+                  onTap: _openReceiptLayout,
+                ),
+              ],
+            ),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              color: SqColors.canvas,
+              border: Border(top: BorderSide(color: SqColors.divider)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: SqPrimaryPillButton(
+                  label: _saving
+                      ? (sw ? 'Inahifadhi…' : 'Saving…')
+                      : (sw ? 'Hifadhi mipangilio' : 'Save settings'),
+                  onPressed: _saving ? null : _save,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
-                // Receipt Content Toggles
+/// Dedicated supporting screen for Receipt field toggles and custom Header / Footer.
+class SquareReceiptLayoutScreen extends StatefulWidget {
+  const SquareReceiptLayoutScreen({super.key, required this.initial});
+
+  final ReceiptSettings initial;
+
+  @override
+  State<SquareReceiptLayoutScreen> createState() =>
+      _SquareReceiptLayoutScreenState();
+}
+
+class _SquareReceiptLayoutScreenState extends State<SquareReceiptLayoutScreen> {
+  late ReceiptSettings _receipt;
+  late final TextEditingController _headerCtrl;
+  late final TextEditingController _footerCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _receipt = widget.initial;
+    _headerCtrl = TextEditingController(text: _receipt.header);
+    _footerCtrl = TextEditingController(text: _receipt.footer);
+  }
+
+  @override
+  void dispose() {
+    _headerCtrl.dispose();
+    _footerCtrl.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    Navigator.of(context).pop(
+      _receipt.copyWith(
+        header: _headerCtrl.text.trim(),
+        footer: _footerCtrl.text.trim(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
+    final sw = context.select<PosLocalStore, bool>((s) => s.languageCode == 'sw');
+
+    return Scaffold(
+      backgroundColor: SqColors.canvas,
+      body: Column(
+        children: [
+          SqModalHeader(
+            title: sw ? 'Muonekano wa risiti' : 'Receipt layout',
+            useBack: true,
+            actionLabel: sw ? 'Tayari' : 'Done',
+            onAction: _done,
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 32),
+              children: [
                 SqSectionHeader(
                   title: sw ? 'MAELEZO KWENYE RISITI' : 'RECEIPT FIELDS',
                   subtleBackground: true,
@@ -338,8 +460,6 @@ class _SquareReceiptSettingsScreenState
                   onChanged: (v) => setState(
                       () => _receipt = _receipt.copyWith(showDiscount: v)),
                 ),
-
-                // Header / Footer Text
                 SqSectionHeader(
                   title: sw ? 'UJUMBE WA RISITI' : 'HEADER & FOOTER',
                   subtleBackground: true,
@@ -349,9 +469,6 @@ class _SquareReceiptSettingsScreenState
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(sw ? 'UJUMBE WA RISITI' : 'CUSTOM MESSAGE',
-                          style: SqText.sectionLabel),
-                      const SizedBox(height: 12),
                       TextField(
                         controller: _headerCtrl,
                         maxLength: ReceiptSettings.headerLimit,
@@ -375,6 +492,22 @@ class _SquareReceiptSettingsScreenState
                   ),
                 ),
               ],
+            ),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              color: SqColors.canvas,
+              border: Border(top: BorderSide(color: SqColors.divider)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: SqPrimaryPillButton(
+                  label: sw ? 'Tumia muonekano' : 'Apply layout',
+                  onPressed: _done,
+                ),
+              ),
             ),
           ),
         ],

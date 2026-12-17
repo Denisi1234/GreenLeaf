@@ -759,6 +759,38 @@ class _SquareNewReceivingScreenState extends State<SquareNewReceivingScreen> {
     }
   }
 
+  Future<void> _openDeliveryDetails() async {
+    final res = await Navigator.of(context).push<ReceivingExtraDetails>(
+      MaterialPageRoute<ReceivingExtraDetails>(
+        builder: (_) => SquareReceivingDetailsScreen(
+          initial: ReceivingExtraDetails(
+            deliveryDate: _deliveryDate,
+            invoiceNo: _invoiceCtrl.text.trim(),
+            notes: _notesCtrl.text.trim(),
+          ),
+        ),
+      ),
+    );
+    if (res != null && mounted) {
+      setState(() {
+        _deliveryDate = res.deliveryDate;
+        _invoiceCtrl.text = res.invoiceNo;
+        _notesCtrl.text = res.notes;
+      });
+    }
+  }
+
+  String _detailsSummary(bool sw) {
+    final parts = <String>[DateFormat('MMM d, y').format(_deliveryDate)];
+    if (_invoiceCtrl.text.trim().isNotEmpty) {
+      parts.add('#${_invoiceCtrl.text.trim()}');
+    }
+    if (_notesCtrl.text.trim().isNotEmpty) {
+      parts.add(_notesCtrl.text.trim());
+    }
+    return parts.join(' · ');
+  }
+
   @override
   Widget build(BuildContext context) {
     SqThemeScope.watch(context);
@@ -781,62 +813,18 @@ class _SquareNewReceivingScreenState extends State<SquareNewReceivingScreen> {
             child: ListView(
               padding: const EdgeInsets.only(bottom: 24),
               children: [
-                Container(
-                  color: SqColors.canvas,
-                  child: Column(
-                    children: [
-                      SqRow(
-                        minHeight: 60,
-                        title: sw ? 'Msambazaji' : 'Supplier',
-                        subtitle: _supplier?.name ??
-                            (sw ? 'Bonyeza kuchagua' : 'Tap to choose'),
-                        showChevron: true,
-                        onTap: () => _pickSupplier(store),
-                      ),
-                      SqRow(
-                        minHeight: 56,
-                        title: sw ? 'Tarehe ya kupokea' : 'Delivery date',
-                        trailingText:
-                            DateFormat('MMM d, y').format(_deliveryDate),
-                        showChevron: true,
-                        onTap: () async {
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: _deliveryDate,
-                            firstDate: DateTime(2020),
-                            lastDate: DateTime.now().add(
-                              const Duration(days: 30),
-                            ),
-                          );
-                          if (picked != null && mounted) {
-                            setState(() => _deliveryDate = picked);
-                          }
-                        },
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                        child: TextField(
-                          controller: _invoiceCtrl,
-                          decoration: InputDecoration(
-                            labelText: sw
-                                ? 'Namba ya risiti / ankara (hiari)'
-                                : 'Invoice / delivery # (optional)',
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                        child: TextField(
-                          controller: _notesCtrl,
-                          maxLines: 2,
-                          decoration: InputDecoration(
-                            labelText: sw ? 'Maelezo (hiari)' : 'Notes (optional)',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                // 1. Core supplier selector
+                SqRow(
+                  minHeight: 60,
+                  leading: Icon(SqIcons.suppliers, size: 20, color: SqColors.ink),
+                  title: sw ? 'Msambazaji' : 'Supplier',
+                  subtitle: _supplier?.name ??
+                      (sw ? 'Bonyeza kuchagua' : 'Tap to choose'),
+                  showChevron: true,
+                  onTap: () => _pickSupplier(store),
                 ),
+
+                // 2. Core received items list front and center
                 SqSectionHeader(
                   title: sw
                       ? 'BIDHAA ZILIZOPOKELEWA (${_lines.length})'
@@ -882,6 +870,19 @@ class _SquareNewReceivingScreenState extends State<SquareNewReceivingScreen> {
                     ],
                   ),
                 ),
+
+                Divider(height: 1, thickness: 1, color: SqColors.hairline),
+
+                // 3. Optional delivery metadata on supporting screen
+                SqRow(
+                  minHeight: 64,
+                  leading: Icon(Icons.tune_rounded, size: 20, color: SqColors.ink),
+                  title: sw ? 'Maelezo ya mzigo' : 'Delivery details',
+                  subtitle: _detailsSummary(sw),
+                  showChevron: true,
+                  showDivider: false,
+                  onTap: _openDeliveryDetails,
+                ),
               ],
             ),
           ),
@@ -898,6 +899,146 @@ class _SquareNewReceivingScreenState extends State<SquareNewReceivingScreen> {
                     ? (sw ? 'Inahifadhi…' : 'Saving…')
                     : '${sw ? 'Hifadhi na ongeza stoo' : 'Save & add to stock'} · ${formatMoney(_total, currency)}',
                 onPressed: _saving ? null : _save,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ReceivingExtraDetails {
+  const ReceivingExtraDetails({
+    required this.deliveryDate,
+    required this.invoiceNo,
+    required this.notes,
+  });
+
+  final DateTime deliveryDate;
+  final String invoiceNo;
+  final String notes;
+}
+
+/// Supporting screen for optional stock receiving metadata (Date, Invoice #, Notes).
+class SquareReceivingDetailsScreen extends StatefulWidget {
+  const SquareReceivingDetailsScreen({super.key, required this.initial});
+
+  final ReceivingExtraDetails initial;
+
+  @override
+  State<SquareReceivingDetailsScreen> createState() =>
+      _SquareReceivingDetailsScreenState();
+}
+
+class _SquareReceivingDetailsScreenState
+    extends State<SquareReceivingDetailsScreen> {
+  late DateTime _date;
+  late final TextEditingController _invoiceCtrl;
+  late final TextEditingController _notesCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _date = widget.initial.deliveryDate;
+    _invoiceCtrl = TextEditingController(text: widget.initial.invoiceNo);
+    _notesCtrl = TextEditingController(text: widget.initial.notes);
+  }
+
+  @override
+  void dispose() {
+    _invoiceCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    Navigator.of(context).pop(
+      ReceivingExtraDetails(
+        deliveryDate: _date,
+        invoiceNo: _invoiceCtrl.text.trim(),
+        notes: _notesCtrl.text.trim(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
+    final sw =
+        context.select<PosLocalStore, bool>((s) => s.languageCode == 'sw');
+
+    return Scaffold(
+      backgroundColor: SqColors.canvas,
+      body: Column(
+        children: [
+          SqModalHeader(
+            title: sw ? 'Maelezo ya mzigo' : 'Delivery details',
+            useBack: true,
+            actionLabel: sw ? 'Tayari' : 'Done',
+            onAction: _done,
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 24),
+              children: [
+                SqRow(
+                  minHeight: 56,
+                  title: sw ? 'Tarehe ya kupokea' : 'Delivery date',
+                  trailingText: DateFormat('MMM d, y').format(_date),
+                  showChevron: true,
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _date,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime.now().add(const Duration(days: 30)),
+                    );
+                    if (picked != null && mounted) {
+                      setState(() => _date = picked);
+                    }
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: _invoiceCtrl,
+                        decoration: InputDecoration(
+                          labelText: sw
+                              ? 'Namba ya risiti / ankara (hiari)'
+                              : 'Invoice / delivery # (optional)',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _notesCtrl,
+                        maxLines: 3,
+                        decoration: InputDecoration(
+                          labelText: sw ? 'Maelezo (hiari)' : 'Notes (optional)',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              color: SqColors.canvas,
+              border: Border(top: BorderSide(color: SqColors.divider)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: SqPrimaryPillButton(
+                  label: sw ? 'Tumia maelezo' : 'Apply details',
+                  onPressed: _done,
+                ),
               ),
             ),
           ),

@@ -116,3 +116,49 @@ CREATE TABLE IF NOT EXISTS push_notifications (
     created_at VARCHAR(32) NOT NULL,
     FOREIGN KEY (store_id) REFERENCES stores(id)
 );
+CREATE TABLE IF NOT EXISTS marketplace_price_history (
+    id VARCHAR(64) PRIMARY KEY,
+    store_id VARCHAR(64) NOT NULL,
+    product_code VARCHAR(200) NOT NULL,
+    price_cents BIGINT NOT NULL,
+    recorded_at VARCHAR(32) NOT NULL,
+    FOREIGN KEY (store_id) REFERENCES stores(id)
+);
+CREATE TABLE IF NOT EXISTS marketplace_orders (
+    id VARCHAR(64) PRIMARY KEY,
+    store_id VARCHAR(64) NOT NULL,
+    customer_phone VARCHAR(40) NOT NULL,
+    customer_name VARCHAR(200) NOT NULL,
+    fulfilment VARCHAR(24) NOT NULL,
+    payment_method VARCHAR(40) NOT NULL,
+    delivery_address TEXT,
+    status VARCHAR(32) NOT NULL,
+    subtotal_cents BIGINT NOT NULL,
+    delivery_fee_cents BIGINT NOT NULL,
+    total_cents BIGINT NOT NULL,
+    items_json MEDIUMTEXT NOT NULL,
+    akaunting_sync_status VARCHAR(24) NOT NULL DEFAULT 'pending',
+    created_at VARCHAR(32) NOT NULL,
+    updated_at VARCHAR(32) NOT NULL,
+    FOREIGN KEY (store_id) REFERENCES stores(id)
+);
+CREATE TABLE IF NOT EXISTS marketplace_reviews (
+    id VARCHAR(64) PRIMARY KEY,
+    store_id VARCHAR(64) NOT NULL,
+    order_id VARCHAR(64),
+    customer_name VARCHAR(200) NOT NULL,
+    rating INTEGER NOT NULL,
+    comment TEXT,
+    verified_purchase INTEGER NOT NULL DEFAULT 1,
+    created_at VARCHAR(32) NOT NULL,
+    FOREIGN KEY (store_id) REFERENCES stores(id)
+);
+CREATE TABLE IF NOT EXISTS marketplace_price_alerts (
+    id VARCHAR(64) PRIMARY KEY,
+    customer_phone VARCHAR(40) NOT NULL,
+    product_code VARCHAR(200) NOT NULL,
+    product_name VARCHAR(200) NOT NULL,
+    target_price_cents BIGINT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at VARCHAR(32) NOT NULL
+);

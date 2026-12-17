@@ -8,6 +8,7 @@ require_once __DIR__ . '/NotificationService.php';
 require_once __DIR__ . '/ResourceRepository.php';
 require_once __DIR__ . '/AuthService.php';
 require_once __DIR__ . '/OrderService.php';
+require_once __DIR__ . '/MarketplaceService.php';
 
 final class Api
 {
@@ -17,6 +18,7 @@ final class Api
     private ResourceRepository $resources;
     private AuthService $auth;
     private OrderService $orders;
+    private MarketplaceService $marketplace;
 
     public function __construct(private Database $db, array $config)
     {
@@ -26,6 +28,7 @@ final class Api
         $this->resources = new ResourceRepository($db);
         $this->auth = new AuthService($db, $config, $this->resources, $this->sms);
         $this->orders = new OrderService($db, $this->resources, $this->auth);
+        $this->marketplace = new MarketplaceService($db, $this->notifications);
     }
 
     public function dispatch(
@@ -65,6 +68,33 @@ final class Api
         if ($method === 'POST' && $parts === ['auth', 'reset-password']) {
             $this->auth->throttle('reset_password:' . $ip, 10, 900);
             return $this->auth->resetPasswordWithOtp($body);
+        }
+
+        // Public consumer Marketplace discovery, orders, reviews & price alerts
+        if (($parts[0] ?? '') === 'marketplace') {
+            if ($method === 'GET' && $parts === ['marketplace', 'shops']) {
+                return $this->marketplace->listShops();
+            }
+            if ($method === 'GET' && $parts === ['marketplace', 'catalog']) {
+                $q = isset($body['q']) ? (string) $body['q'] : null;
+                return $this->marketplace->listCatalog($q);
+            }
+            if ($method === 'POST' && $parts === ['marketplace', 'orders']) {
+                $this->auth->throttle('mkt_order:' . $ip, 20, 900);
+                return $this->marketplace->createOrder($body);
+            }
+            if ($method === 'GET' && $parts === ['marketplace', 'reviews']) {
+                $sid = isset($body['store_id']) ? (string) $body['store_id'] : null;
+                return $this->marketplace->listReviews($sid);
+            }
+            if ($method === 'POST' && $parts === ['marketplace', 'reviews']) {
+                $this->auth->throttle('mkt_review:' . $ip, 20, 900);
+                return $this->marketplace->createReview($body);
+            }
+            if ($method === 'POST' && $parts === ['marketplace', 'alerts']) {
+                $this->auth->throttle('mkt_alert:' . $ip, 30, 900);
+                return $this->marketplace->createPriceAlert($body);
+            }
         }
 
         // Authenticated session
@@ -171,6 +201,14 @@ final class Api
         if ($parts === ['checkout'] && $method === 'POST') {
             $this->auth->requirePermission($user, 'View Sales');
             return $this->resources->mutate($storeId, fn () => $this->orders->checkout($user, $cartResource, $body));
+        }
+        if ($method === 'GET' && $parts === ['marketplace', 'orders']) {
+            $this->auth->requireAny($user, ['View Sales', 'View Reports', 'System Settings']);
+            return $this->marketplace->listMerchantOrders($storeId);
+        }
+        if ($method === 'POST' && count($parts) === 4 && $parts[0] === 'marketplace' && $parts[1] === 'orders' && $parts[3] === 'status') {
+            $this->auth->requirePermission($user, 'View Sales');
+            return $this->marketplace->updateOrderStatus($storeId, $parts[2], $body);
         }
         if ($parts === ['products', 'stock-delta'] && $method === 'POST') {
             $this->auth->requirePermission($user, 'Manage Inventory');

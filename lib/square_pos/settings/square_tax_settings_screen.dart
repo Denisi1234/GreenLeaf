@@ -5,7 +5,9 @@ import '../../service/pos_local_store.dart';
 import '../../service/tax_settings.dart';
 import '../core/square_core.dart';
 
-/// Brand-new 100% Square POS Mobile Taxes configuration screen.
+/// Clean, minimal-first Taxes settings screen:
+/// Hides Tax name, Rate, Tax ID, and inclusive-tax toggle until Sales Tax is
+/// actually turned on so small dukas see zero unnecessary fields.
 class SquareTaxSettingsScreen extends StatefulWidget {
   const SquareTaxSettingsScreen({super.key});
 
@@ -89,71 +91,73 @@ class _SquareTaxSettingsScreenState extends State<SquareTaxSettingsScreen> {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.only(bottom: 32),
+              padding: const EdgeInsets.only(bottom: 24),
               children: [
                 SqSwitchRow(
                   title: sw ? 'Washa kodi kwenye mauzo' : 'Enable sales tax',
+                  subtitle: sw
+                      ? 'Ongeza au hesabu VAT kiotomatiki kwenye mauzo'
+                      : 'Calculate or include sales tax automatically at checkout',
                   value: _tax.enabled,
                   onChanged: (v) =>
                       setState(() => _tax = _tax.copyWith(enabled: v)),
                 ),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _labelCtrl,
-                              enabled: _tax.enabled,
-                              decoration: InputDecoration(
-                                labelText: sw ? 'Jina la kodi' : 'Tax name',
-                                hintText: 'VAT',
+                if (_tax.enabled) ...[
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _labelCtrl,
+                                decoration: InputDecoration(
+                                  labelText: sw ? 'Jina la kodi' : 'Tax name',
+                                  hintText: 'VAT',
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextField(
-                              controller: _rateCtrl,
-                              enabled: _tax.enabled,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              style: SqText.rowAmount,
-                              decoration: InputDecoration(
-                                labelText: sw ? 'Kiwango (%)' : 'Rate (%)',
-                                suffixText: '%',
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: TextField(
+                                controller: _rateCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                style: SqText.rowAmount,
+                                decoration: InputDecoration(
+                                  labelText: sw ? 'Kiwango (%)' : 'Rate (%)',
+                                  suffixText: '%',
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _taxIdCtrl,
-                        enabled: _tax.enabled,
-                        decoration: InputDecoration(
-                          labelText: sw ? 'TIN / Namba ya kodi' : 'Tax ID',
+                          ],
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _taxIdCtrl,
+                          decoration: InputDecoration(
+                            labelText: sw ? 'TIN / Namba ya kodi' : 'Tax ID',
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Divider(height: 1, thickness: 1, color: SqColors.hairline),
-                SqSwitchRow(
-                  title: sw
-                      ? 'Bei tayari zinajumuisha kodi'
-                      : 'Item prices include tax',
-                  subtitle: sw
-                      ? 'Zima ili kodi iongezwe juu ya bei wakati wa kulipa'
-                      : 'Turn off to add tax on top at checkout',
-                  value: _tax.pricesIncludeTax,
-                  onChanged: (v) => setState(
-                      () => _tax = _tax.copyWith(pricesIncludeTax: v)),
-                ),
+                  Divider(height: 1, thickness: 1, color: SqColors.hairline),
+                  SqSwitchRow(
+                    title: sw
+                        ? 'Bei tayari zinajumuisha kodi'
+                        : 'Item prices include tax',
+                    subtitle: sw
+                        ? 'Zima ili kodi iongezwe juu ya bei wakati wa kulipa'
+                        : 'Turn off to add tax on top at checkout',
+                    value: _tax.pricesIncludeTax,
+                    onChanged: (v) => setState(
+                        () => _tax = _tax.copyWith(pricesIncludeTax: v)),
+                  ),
+                ],
                 SqSwitchRow(
                   title: sw
                       ? 'Fuatilia kodi kwenye matumizi'
@@ -167,6 +171,24 @@ class _SquareTaxSettingsScreenState extends State<SquareTaxSettingsScreen> {
                       () => _tax = _tax.copyWith(trackExpenseTax: v)),
                 ),
               ],
+            ),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              color: SqColors.canvas,
+              border: Border(top: BorderSide(color: SqColors.divider)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: SqPrimaryPillButton(
+                  label: _saving
+                      ? (sw ? 'Inahifadhi…' : 'Saving…')
+                      : (sw ? 'Hifadhi mipangilio' : 'Save settings'),
+                  onPressed: _saving ? null : _save,
+                ),
+              ),
             ),
           ),
         ],

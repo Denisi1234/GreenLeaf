@@ -61,7 +61,8 @@ class SqIcons {
   static const IconData signOut = Icons.logout_rounded;
   static const IconData delete = Icons.delete_outline_rounded;
   static const IconData check = Icons.check_rounded;
-  static const IconData store = Icons.storefront_outlined;
+  static const IconData store = Icons.local_mall_outlined;
+  static const IconData onlineStore = Icons.public_rounded;
   static const IconData lock = Icons.lock_outline_rounded;
   static const IconData sync = Icons.sync_rounded;
 }

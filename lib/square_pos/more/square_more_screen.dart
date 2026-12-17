@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../service/marketplace_merchant_service.dart';
 import '../../service/pos_local_store.dart';
 import '../../ui/widgets/app_image.dart';
 import '../auth/square_setup_guide_sheet.dart';
@@ -13,6 +14,7 @@ import '../shell/square_quick_switch_sheet.dart';
 import 'square_accounting_screen.dart';
 import 'square_cash_drawer_screen.dart';
 import 'square_expenses_screen.dart';
+import 'square_online_store_screen.dart';
 import 'square_suppliers_screen.dart';
 import 'square_team_screen.dart';
 
@@ -154,12 +156,40 @@ class _SquareMoreScreenState extends State<SquareMoreScreen> {
                           ),
                         ),
                   title: storeName,
-                  subtitle: store.currentUser?.name.isNotEmpty == true
-                      ? store.currentUser!.name
-                      : null,
+                  subtitle: [
+                    store.businessPreset.label(sw),
+                    if (store.currentUser?.name.isNotEmpty == true)
+                      store.currentUser!.name,
+                  ].join(' · '),
                   onTap: canManageSettings
                       ? () => _push(const SquareBusinessProfileScreen())
                       : null,
+                ),
+
+                // Connected Online Store & Availability Row (clean monochrome style)
+                AnimatedBuilder(
+                  animation: MarketplaceMerchantService.instance,
+                  builder: (context, _) {
+                    final avail = store.storeAvailabilityStatus;
+                    final online = store.storePreferences.marketplaceEnabled;
+                    final pending =
+                        MarketplaceMerchantService.instance.pendingCount;
+                    final statusSummary = !online
+                        ? (sw ? 'Imefichwa mtandaoni' : 'Hidden online')
+                        : '${avail.label(sw)} · ${store.onlineListedCount} ${sw ? 'bidhaa' : 'items'}${pending > 0 ? ' · $pending ${sw ? 'oda' : 'orders'}' : ''}';
+                    return SqRow(
+                      minHeight: 56,
+                      leading: Icon(
+                        SqIcons.onlineStore,
+                        size: 21,
+                        color: SqColors.ink,
+                      ),
+                      title: sw ? 'Duka Mtandaoni' : 'Online Store',
+                      subtitle: statusSummary,
+                      showChevron: true,
+                      onTap: () => _push(const SquareOnlineStoreScreen()),
+                    );
+                  },
                 ),
 
                 if (!isCurrentAdmin &&

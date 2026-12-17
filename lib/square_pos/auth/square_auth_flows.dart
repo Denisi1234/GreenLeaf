@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../service/php_api_client.dart';
 import '../../service/pos_local_store.dart';
 import '../core/square_core.dart';
+import 'square_password_strength.dart';
 
 /// Brand-new 100% Square POS Mobile First-Time Owner Setup screen.
 class SquareOwnerSetupScreen extends StatefulWidget {
@@ -150,7 +151,6 @@ class _SquareOwnerSetupScreenState extends State<SquareOwnerSetupScreen> {
                     key: const ValueKey('owner-password'),
                     controller: _passwordCtrl,
                     obscureText: _obscure,
-                    keyboardType: TextInputType.visiblePassword,
                     enableSuggestions: false,
                     autocorrect: false,
                     decoration: InputDecoration(
@@ -170,7 +170,15 @@ class _SquareOwnerSetupScreenState extends State<SquareOwnerSetupScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: SqSpace.md),
+                  ListenableBuilder(
+                    listenable: _passwordCtrl,
+                    builder: (context, _) => SqPasswordStrengthIndicator(
+                      password: _passwordCtrl.text,
+                      isSwahili: sw,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
                   SqPrimaryPillButton(
                     label: _busy
                         ? (sw ? 'Inaunda…' : 'Creating…')
@@ -416,7 +424,6 @@ class _SquareRegisterScreenState extends State<SquareRegisterScreen> {
                       key: const ValueKey('reg-password'),
                       controller: _passwordCtrl,
                       obscureText: _obscure,
-                      keyboardType: TextInputType.visiblePassword,
                       enableSuggestions: false,
                       autocorrect: false,
                       decoration: InputDecoration(
@@ -442,7 +449,6 @@ class _SquareRegisterScreenState extends State<SquareRegisterScreen> {
                       key: const ValueKey('reg-confirm'),
                       controller: _confirmCtrl,
                       obscureText: _obscure,
-                      keyboardType: TextInputType.visiblePassword,
                       enableSuggestions: false,
                       autocorrect: false,
                       decoration: InputDecoration(
@@ -450,7 +456,16 @@ class _SquareRegisterScreenState extends State<SquareRegisterScreen> {
                             sw ? 'Thibitisha nenosiri' : 'Confirm password',
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: SqSpace.md),
+                    ListenableBuilder(
+                      listenable: Listenable.merge([_passwordCtrl, _confirmCtrl]),
+                      builder: (context, _) => SqPasswordStrengthIndicator(
+                        password: _passwordCtrl.text,
+                        confirmPassword: _confirmCtrl.text,
+                        isSwahili: sw,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
                     SqPrimaryPillButton(
                       label: _busy
                           ? (sw ? 'Inatuma…' : 'Sending…')
@@ -744,7 +759,6 @@ class _SquareResetPasswordScreenState extends State<SquareResetPasswordScreen> {
                       key: const ValueKey('reset-step-2-pass'),
                       controller: _passCtrl,
                       obscureText: _obscurePass,
-                      keyboardType: TextInputType.visiblePassword,
                       enableSuggestions: false,
                       autocorrect: false,
                       textInputAction: TextInputAction.next,
@@ -771,7 +785,6 @@ class _SquareResetPasswordScreenState extends State<SquareResetPasswordScreen> {
                       key: const ValueKey('reset-step-2-confirm'),
                       controller: _confirmCtrl,
                       obscureText: _obscureConfirm,
-                      keyboardType: TextInputType.visiblePassword,
                       enableSuggestions: false,
                       autocorrect: false,
                       textInputAction: TextInputAction.done,
@@ -793,7 +806,16 @@ class _SquareResetPasswordScreenState extends State<SquareResetPasswordScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: SqSpace.xxl),
+                    const SizedBox(height: SqSpace.md),
+                    ListenableBuilder(
+                      listenable: Listenable.merge([_passCtrl, _confirmCtrl]),
+                      builder: (context, _) => SqPasswordStrengthIndicator(
+                        password: _passCtrl.text,
+                        confirmPassword: _confirmCtrl.text,
+                        isSwahili: sw,
+                      ),
+                    ),
+                    const SizedBox(height: SqSpace.xl),
                     SqPrimaryPillButton(
                       label: _busy
                           ? (sw ? 'Inahifadhi…' : 'Saving…')

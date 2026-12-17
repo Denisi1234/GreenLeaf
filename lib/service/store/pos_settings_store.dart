@@ -11,7 +11,9 @@ mixin PosSettingsStore on ChangeNotifier {
   TaxSettings get _taxSettings;
   set _taxSettings(TaxSettings value);
   List<Store> get _stores;
+  List<InventoryProductItem> get _allInventory;
   Future<void> saveStore(Store store);
+  Future<void> updateProduct(InventoryProductItem product);
   StorePreferences get _storePreferences;
   set _storePreferences(StorePreferences value);
   String get _languageCode;
@@ -61,6 +63,141 @@ mixin PosSettingsStore on ChangeNotifier {
   TaxSettings get taxSettings => _taxSettings;
   StorePreferences get storePreferences => _storePreferences;
   StorePreferences get preferences => _storePreferences;
+
+  BusinessTypePreset get businessPreset =>
+      BusinessTypeCatalog.byId(_storePreferences.businessType);
+
+  StoreAvailabilityStatus get storeAvailabilityStatus =>
+      StoreAvailabilityStatus.fromWire(_storePreferences.storeAvailability);
+
+  int get onlineListedCount =>
+      _allInventory.where((i) => i.isListedOnline).length;
+
+  /// One-tap live store status switcher (Open / Paused / Closed) that works
+  /// for both walk-in cashiers and online Aza Market discovery.
+  Future<void> setStoreAvailability(StoreAvailabilityStatus status) async {
+    _storePreferences = _storePreferences.copyWith(
+      storeAvailability: status.wireValue,
+    );
+    await _writeUiConfig();
+    await _syncStorefrontProfileToBackend();
+    notifyListeners();
+    unawaited(
+      recordAuditEvent(
+        module: AuditModule.settings,
+        action: 'store.availability_changed',
+        severity: AuditSeverity.info,
+        entityType: 'Online Store',
+        entityLabel: _profile.storeName,
+        summary: 'Store availability set to ${status.labelEn}',
+      ),
+    );
+  }
+
+  /// Applies a business type preset (Retail, Restaurant, Pharmacy, Fashion,
+  /// Electronics, Salon/Services, Wholesale, General) without deleting data.
+  Future<void> applyBusinessType(
+    String typeId, {
+    bool syncFulfilmentDefaults = true,
+  }) async {
+    final preset = BusinessTypeCatalog.byId(typeId);
+    _storePreferences = _storePreferences.copyWith(
+      businessType: preset.id,
+      supportsDelivery: syncFulfilmentDefaults
+          ? preset.supportsDeliveryDefault
+          : _storePreferences.supportsDelivery,
+      supportsPickup: syncFulfilmentDefaults
+          ? preset.supportsPickupDefault
+          : _storePreferences.supportsPickup,
+      supportsDineInOrBooking: syncFulfilmentDefaults
+          ? preset.supportsDineInOrBooking
+          : _storePreferences.supportsDineInOrBooking,
+      prepTimeMinutes: syncFulfilmentDefaults
+          ? preset.defaultPrepMinutes
+          : _storePreferences.prepTimeMinutes,
+    );
+    _profile = _profile.copyWith(
+      businessType: preset.id,
+      businessCategory: preset.labelEn,
+    );
+    await _writeUiConfig();
+    await _syncStorefrontProfileToBackend();
+    notifyListeners();
+    unawaited(
+      recordAuditEvent(
+        module: AuditModule.settings,
+        action: 'store.business_type_changed',
+        severity: AuditSeverity.info,
+        entityType: 'Business Type',
+        entityLabel: preset.labelEn,
+        summary: 'Configured Aza POS for ${preset.labelEn}',
+      ),
+    );
+  }
+
+  /// Saves storefront & marketplace availability settings cleanly in one call.
+  Future<void> updateOnlineStoreSettings({
+    bool? marketplaceEnabled,
+    StoreAvailabilityStatus? availability,
+    bool? supportsDelivery,
+    bool? supportsPickup,
+    bool? supportsDineInOrBooking,
+    int? deliveryFeeTzs,
+    int? freeDeliveryOverTzs,
+    int? prepTimeMinutes,
+    String? serviceArea,
+    String? storeTagline,
+  }) async {
+    _storePreferences = _storePreferences.copyWith(
+      marketplaceEnabled: marketplaceEnabled,
+      storeAvailability: availability?.wireValue,
+      supportsDelivery: supportsDelivery,
+      supportsPickup: supportsPickup,
+      supportsDineInOrBooking: supportsDineInOrBooking,
+      deliveryFeeTzs: deliveryFeeTzs,
+      freeDeliveryOverTzs: freeDeliveryOverTzs,
+      prepTimeMinutes: prepTimeMinutes,
+      serviceArea: serviceArea,
+      storeTagline: storeTagline,
+    );
+    await _writeUiConfig();
+    await _syncStorefrontProfileToBackend();
+    notifyListeners();
+  }
+
+  /// Toggles whether a single product appears on the connected Aza Market app.
+  Future<void> setProductOnlineVisibility(
+    String productCode,
+    bool listedOnline,
+  ) async {
+    final idx = _allInventory.indexWhere((i) => i.code == productCode);
+    if (idx == -1) return;
+    final item = _allInventory[idx];
+    final nextCategoryData = <String, Object?>{
+      ...item.categoryData,
+      'marketplace_listed': listedOnline,
+    };
+    await updateProduct(
+      item.copyWith(categoryData: nextCategoryData),
+    );
+  }
+
+  Future<void> _syncStorefrontProfileToBackend() async {
+    try {
+      if (_activeStoreId == _defaultStoreId) {
+        await _database.saveAppProfile(_profileToMap(_profile));
+      }
+    } catch (_) {}
+    final db = _cloudApi ?? _database;
+    if (db is PosCloudDatabase && cloudApi != null) {
+      try {
+        await cloudApi!.put('preferences', '1', <String, Object?>{
+          'languageCode': _languageCode,
+          ..._storePreferences.toJson(),
+        });
+      } catch (_) {}
+    }
+  }
 
   Future<void> updateTaxSettings(TaxSettings settings) async {
     if (!hasPermission('System Settings')) {
@@ -156,19 +293,6 @@ mixin PosSettingsStore on ChangeNotifier {
     if (!StorePreferences.checkoutModeOptions.contains(normalized)) return;
     _storePreferences =
         _storePreferences.copyWith(defaultCheckoutMode: normalized);
-    notifyListeners();
-    try {
-      await _writeUiConfig();
-    } catch (_) {}
-  }
-
-  /// Persists the owner's preferred phone number for Daily SMS reports.
-  Future<void> setOwnerSmsPhone(String phone) async {
-    if (!hasPermission('System Settings')) {
-      throw StateError('You do not have permission to change system settings.');
-    }
-    _storePreferences =
-        _storePreferences.copyWith(ownerSmsPhone: phone.trim());
     notifyListeners();
     try {
       await _writeUiConfig();
@@ -401,11 +525,19 @@ mixin PosSettingsStore on ChangeNotifier {
   }
 
   Map<String, Object?> _profileToMap(AppProfileData profile) {
+    final preset = BusinessTypeCatalog.byId(
+      profile.businessType.isNotEmpty
+          ? profile.businessType
+          : _storePreferences.businessType,
+    );
     return <String, Object?>{
       'store_name': profile.storeName,
       'owner_name': profile.ownerName,
       'role_title': profile.roleTitle,
-      'business_category': 'Retail',
+      'business_type': preset.id,
+      'business_category': profile.businessCategory.trim().isNotEmpty
+          ? profile.businessCategory.trim()
+          : preset.labelEn,
       'contact_number': profile.contactNumber,
       'email_address': profile.emailAddress,
       'physical_address': profile.physicalAddress,
@@ -418,6 +550,17 @@ mixin PosSettingsStore on ChangeNotifier {
       'sunday_schedule': profile.sundaySchedule,
       'open_24_hours': profile.open24Hours ? 1 : 0,
       'logo_path': profile.logoPath,
+      // Connected Aza Market storefront availability & fulfilment metadata
+      'marketplace_enabled': _storePreferences.marketplaceEnabled ? 1 : 0,
+      'store_status': _storePreferences.storeAvailability,
+      'supports_delivery': _storePreferences.supportsDelivery ? 1 : 0,
+      'supports_pickup': _storePreferences.supportsPickup ? 1 : 0,
+      'supports_dine_in': _storePreferences.supportsDineInOrBooking ? 1 : 0,
+      'delivery_fee_tzs': _storePreferences.deliveryFeeTzs,
+      'free_delivery_over_tzs': _storePreferences.freeDeliveryOverTzs,
+      'prep_time_minutes': _storePreferences.prepTimeMinutes,
+      'service_area': _storePreferences.serviceArea,
+      'store_tagline': _storePreferences.storeTagline,
     };
   }
 }

@@ -584,6 +584,7 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
             item.stockCount > 0 &&
             item.stockCount <= threshold,
         'out' => item.trackStock && item.stockCount <= 0,
+        'hidden_online' => !item.isListedOnline,
         'expiring' => item.isExpiringSoon,
         'expired' => item.isExpired,
         _ => true,
@@ -609,6 +610,7 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
         .length;
     final outCount =
         inventory.where((i) => i.trackStock && i.stockCount <= 0).length;
+    final hiddenOnlineCount = inventory.where((i) => !i.isListedOnline).length;
     final expiringCount = inventory.where((i) => i.isExpiringSoon).length;
     final expiredCount = inventory.where((i) => i.isExpired).length;
 
@@ -770,6 +772,19 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
                     _stockFilter = _stockFilter == 'out' ? 'all' : 'out';
                   }),
                 ),
+                if (hiddenOnlineCount > 0 || _stockFilter == 'hidden_online') ...[
+                  const SizedBox(width: 8),
+                  SqFilterChip(
+                    label:
+                        '${sw ? 'Zimefichwa mtandaoni' : 'Hidden online'} ($hiddenOnlineCount)',
+                    selected: _stockFilter == 'hidden_online',
+                    onTap: () => setState(() {
+                      _stockFilter = _stockFilter == 'hidden_online'
+                          ? 'all'
+                          : 'hidden_online';
+                    }),
+                  ),
+                ],
                 if (expiringCount > 0 || _stockFilter == 'expiring') ...[
                   const SizedBox(width: 8),
                   SqFilterChip(
@@ -919,20 +934,22 @@ class _SquareItemsScreenState extends State<SquareItemsScreen> {
                         if (item.code.trim().isNotEmpty) item.code.trim(),
                         if (item.category.trim().isNotEmpty)
                           item.category.trim(),
+                        if (!item.isListedOnline)
+                          (sw ? 'Imefichwa mtandaoni' : 'Hidden online'),
                         if (expiryNote != null) expiryNote,
                       ].join(' · ');
-                      final stockPillLabel = item.isAmountOnly
-                          ? (!item.trackStock
-                              ? (sw ? 'Wazi' : 'Open')
-                              : (isOut
+                      final stockPillLabel = !item.trackStock
+                          ? (sw ? 'Wazi' : 'Available')
+                          : item.isAmountOnly
+                              ? (isOut
                                   ? (sw ? 'Baki 0' : 'Pool 0')
-                                  : '~${formatMoney(item.stockCount, currency)}'))
-                          : (isOut
-                              ? (sw ? 'Imeisha' : 'Out')
-                              : formatStockWithUnit(
-                                  item.stockCount,
-                                  item.unit,
-                                ));
+                                  : '~${formatMoney(item.stockCount, currency)}')
+                              : (isOut
+                                  ? (sw ? 'Imeisha' : 'Out')
+                                  : formatStockWithUnit(
+                                      item.stockCount,
+                                      item.unit,
+                                    ));
                       final stockPillTone = item.isExpired
                           ? SqTone.negative
                           : item.isExpiringSoon

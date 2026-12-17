@@ -285,6 +285,33 @@ class PhpApiClient {
     return (res['data'] as Map)['sent'] == true;
   }
 
+  /// Lists incoming Aza Market customer orders for the merchant's active store.
+  Future<List<Map<String, dynamic>>> fetchMarketplaceOrders() async {
+    final res = await request('GET', 'marketplace/orders');
+    final data = res['data'];
+    final list = data is Map ? data['orders'] : null;
+    if (list is! List) return const <Map<String, dynamic>>[];
+    return list
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  /// Updates an incoming Aza Market order stage (`confirmed`, `fulfilling`,
+  /// `completed`, `cancelled`) and notifies downstream Akaunting sync on completion.
+  Future<Map<String, dynamic>> updateMarketplaceOrderStatus(
+    String orderId,
+    String status,
+  ) async {
+    final res = await request(
+      'POST',
+      'marketplace/orders/${Uri.encodeComponent(orderId)}/status',
+      body: {'status': status},
+    );
+    final data = res['data'];
+    return data is Map<String, dynamic> ? data : <String, dynamic>{};
+  }
+
   /// Resolves a stored image reference to a requestable URL.
   ///
   /// Records persist a stable `uploads/<id>` reference rather than an absolute

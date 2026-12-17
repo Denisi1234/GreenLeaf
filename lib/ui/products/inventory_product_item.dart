@@ -59,6 +59,18 @@ class InventoryProductItem {
 
   bool get isAmountOnly => effectiveSellingMode == ProductSellingMode.amount;
 
+  /// Controls whether this item is published on the connected Aza Market app.
+  /// Defaults to `true` so existing catalog items are immediately discoverable
+  /// unless the merchant explicitly hides them.
+  bool get isListedOnline {
+    final raw = categoryData['marketplace_listed'];
+    if (raw == null) return true;
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    final s = raw.toString().trim().toLowerCase();
+    return s != 'false' && s != '0' && s != 'no';
+  }
+
   bool get isMeasuredMode =>
       effectiveSellingMode == ProductSellingMode.measured;
 

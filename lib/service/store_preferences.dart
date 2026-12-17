@@ -24,6 +24,17 @@ class StorePreferences {
     this.staffPins = const <String, String>{},
     this.appTheme = defaultAppTheme,
     this.themeDefaultVersion = currentThemeDefaultVersion,
+    this.businessType = 'retail',
+    this.marketplaceEnabled = true,
+    this.storeAvailability = 'open',
+    this.supportsDelivery = true,
+    this.supportsPickup = true,
+    this.supportsDineInOrBooking = false,
+    this.deliveryFeeTzs = 2500,
+    this.freeDeliveryOverTzs = 25000,
+    this.prepTimeMinutes = 20,
+    this.serviceArea = 'Dar es Salaam',
+    this.storeTagline = '',
   });
 
   static const currencyOptions = <String>[
@@ -86,8 +97,21 @@ class StorePreferences {
   final Map<String, String> staffPins;
   final String appTheme;
   final int themeDefaultVersion;
+  final String businessType;
+  final bool marketplaceEnabled;
+  final String storeAvailability; // 'open' | 'busy' | 'closed'
+  final bool supportsDelivery;
+  final bool supportsPickup;
+  final bool supportsDineInOrBooking;
+  final int deliveryFeeTzs;
+  final int freeDeliveryOverTzs;
+  final int prepTimeMinutes;
+  final String serviceArea;
+  final String storeTagline;
 
   bool get uses24HourTime => timeFormat == '24h';
+  bool get isOnlineOpen => marketplaceEnabled && storeAvailability == 'open';
+  bool get isOnlinePaused => marketplaceEnabled && storeAvailability == 'busy';
 
   StorePreferences copyWith({
     int? lowStockThreshold,
@@ -111,6 +135,17 @@ class StorePreferences {
     Map<String, String>? staffPins,
     String? appTheme,
     int? themeDefaultVersion,
+    String? businessType,
+    bool? marketplaceEnabled,
+    String? storeAvailability,
+    bool? supportsDelivery,
+    bool? supportsPickup,
+    bool? supportsDineInOrBooking,
+    int? deliveryFeeTzs,
+    int? freeDeliveryOverTzs,
+    int? prepTimeMinutes,
+    String? serviceArea,
+    String? storeTagline,
   }) {
     return StorePreferences(
       lowStockThreshold: lowStockThreshold ?? this.lowStockThreshold,
@@ -138,6 +173,18 @@ class StorePreferences {
       staffPins: staffPins ?? this.staffPins,
       appTheme: appTheme ?? this.appTheme,
       themeDefaultVersion: themeDefaultVersion ?? this.themeDefaultVersion,
+      businessType: businessType ?? this.businessType,
+      marketplaceEnabled: marketplaceEnabled ?? this.marketplaceEnabled,
+      storeAvailability: storeAvailability ?? this.storeAvailability,
+      supportsDelivery: supportsDelivery ?? this.supportsDelivery,
+      supportsPickup: supportsPickup ?? this.supportsPickup,
+      supportsDineInOrBooking:
+          supportsDineInOrBooking ?? this.supportsDineInOrBooking,
+      deliveryFeeTzs: deliveryFeeTzs ?? this.deliveryFeeTzs,
+      freeDeliveryOverTzs: freeDeliveryOverTzs ?? this.freeDeliveryOverTzs,
+      prepTimeMinutes: prepTimeMinutes ?? this.prepTimeMinutes,
+      serviceArea: serviceArea ?? this.serviceArea,
+      storeTagline: storeTagline ?? this.storeTagline,
     );
   }
 
@@ -178,6 +225,25 @@ class StorePreferences {
         (json['appTheme'] as String? ?? defaultAppTheme).trim().toLowerCase();
     final resolvedTheme =
         themeOptions.contains(rawTheme) ? rawTheme : defaultAppTheme;
+    bool parseBool(Object? raw, bool fallback) {
+      if (raw == null) return fallback;
+      if (raw is bool) return raw;
+      if (raw is num) return raw != 0;
+      final s = raw.toString().trim().toLowerCase();
+      if (s == 'true' || s == '1' || s == 'yes') return true;
+      if (s == 'false' || s == '0' || s == 'no') return false;
+      return fallback;
+    }
+
+    final rawBizType =
+        (json['businessType'] as String? ?? 'retail').trim().toLowerCase();
+    final rawAvail =
+        (json['storeAvailability'] as String? ?? 'open').trim().toLowerCase();
+    final resolvedAvail =
+        const <String>['open', 'busy', 'closed'].contains(rawAvail)
+            ? rawAvail
+            : 'open';
+
     return StorePreferences(
       lowStockThreshold:
           ((json['lowStockThreshold'] as num?)?.toInt() ?? 20).clamp(0, 100000),
@@ -220,6 +286,21 @@ class StorePreferences {
       staffPins: pins,
       appTheme: resolvedTheme,
       themeDefaultVersion: currentThemeDefaultVersion,
+      businessType: rawBizType.isEmpty ? 'retail' : rawBizType,
+      marketplaceEnabled: parseBool(json['marketplaceEnabled'], true),
+      storeAvailability: resolvedAvail,
+      supportsDelivery: parseBool(json['supportsDelivery'], true),
+      supportsPickup: parseBool(json['supportsPickup'], true),
+      supportsDineInOrBooking: parseBool(json['supportsDineInOrBooking'], false),
+      deliveryFeeTzs:
+          ((json['deliveryFeeTzs'] as num?)?.toInt() ?? 2500).clamp(0, 500000),
+      freeDeliveryOverTzs:
+          ((json['freeDeliveryOverTzs'] as num?)?.toInt() ?? 25000)
+              .clamp(0, 10000000),
+      prepTimeMinutes:
+          ((json['prepTimeMinutes'] as num?)?.toInt() ?? 20).clamp(5, 240),
+      serviceArea: (json['serviceArea'] as String? ?? 'Dar es Salaam').trim(),
+      storeTagline: (json['storeTagline'] as String? ?? '').trim(),
     );
   }
 
@@ -245,5 +326,16 @@ class StorePreferences {
         'staffPins': staffPins,
         'appTheme': appTheme,
         'themeDefaultVersion': themeDefaultVersion,
+        'businessType': businessType,
+        'marketplaceEnabled': marketplaceEnabled,
+        'storeAvailability': storeAvailability,
+        'supportsDelivery': supportsDelivery,
+        'supportsPickup': supportsPickup,
+        'supportsDineInOrBooking': supportsDineInOrBooking,
+        'deliveryFeeTzs': deliveryFeeTzs,
+        'freeDeliveryOverTzs': freeDeliveryOverTzs,
+        'prepTimeMinutes': prepTimeMinutes,
+        'serviceArea': serviceArea,
+        'storeTagline': storeTagline,
       };
 }

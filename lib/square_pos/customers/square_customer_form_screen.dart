@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../service/pos_local_store.dart';
 import '../../ui/models/customer_data.dart';
+import '../../utils/currency_formatter.dart';
 import '../core/square_core.dart';
 
 const List<String> kSquareCustomerTags = <String>[
@@ -12,8 +13,26 @@ const List<String> kSquareCustomerTags = <String>[
   'Credit',
 ];
 
-/// Brand-new 100% Square POS Mobile Create / Edit Customer screen.
-/// Returns the saved [CustomerData] on pop.
+class CustomerExtraDetails {
+  const CustomerExtraDetails({
+    required this.email,
+    required this.address,
+    required this.tags,
+    required this.debitAmount,
+    required this.debitNote,
+  });
+
+  final String email;
+  final String address;
+  final Set<String> tags;
+  final String debitAmount;
+  final String debitNote;
+}
+
+/// Clean, ultra-simple Create / Edit Customer screen.
+/// Shows only Full name and Phone number upfront so small dukas save a
+/// customer in seconds; optional email, address, tags, and opening debit live
+/// on the dedicated supporting screen (`SquareCustomerMoreScreen`).
 class SquareCustomerFormScreen extends StatefulWidget {
   const SquareCustomerFormScreen({super.key, this.existing});
 
@@ -27,10 +46,10 @@ class SquareCustomerFormScreen extends StatefulWidget {
 class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _phoneCtrl;
-  late final TextEditingController _emailCtrl;
-  late final TextEditingController _addressCtrl;
-  late final TextEditingController _debitAmountCtrl;
-  late final TextEditingController _debitNoteCtrl;
+  String _email = '';
+  String _address = '';
+  String _debitAmount = '';
+  String _debitNote = '';
   late Set<String> _tags;
   bool _saving = false;
 
@@ -42,10 +61,8 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
     final c = widget.existing;
     _nameCtrl = TextEditingController(text: c?.name ?? '');
     _phoneCtrl = TextEditingController(text: c?.phone ?? '');
-    _emailCtrl = TextEditingController(text: c?.email ?? '');
-    _addressCtrl = TextEditingController(text: c?.address ?? '');
-    _debitAmountCtrl = TextEditingController();
-    _debitNoteCtrl = TextEditingController();
+    _email = c?.email ?? '';
+    _address = c?.address ?? '';
     _tags = <String>{...?c?.tags};
   }
 
@@ -53,11 +70,60 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
   void dispose() {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
-    _emailCtrl.dispose();
-    _addressCtrl.dispose();
-    _debitAmountCtrl.dispose();
-    _debitNoteCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _openMoreDetails() async {
+    final result = await Navigator.of(context).push<CustomerExtraDetails>(
+      MaterialPageRoute<CustomerExtraDetails>(
+        builder: (_) => SquareCustomerMoreScreen(
+          initial: CustomerExtraDetails(
+            email: _email,
+            address: _address,
+            tags: _tags,
+            debitAmount: _debitAmount,
+            debitNote: _debitNote,
+          ),
+          isEdit: _isEdit,
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _email = result.email;
+      _address = result.address;
+      _tags = Set<String>.from(result.tags);
+      _debitAmount = result.debitAmount;
+      _debitNote = result.debitNote;
+    });
+  }
+
+  String _moreSummary(bool sw, String currency) {
+    final parts = <String>[];
+    if (_tags.isNotEmpty) {
+      parts.add(_tags.join(', '));
+    }
+    final debitVal =
+        double.tryParse(_debitAmount.trim().replaceAll(',', '')) ?? 0;
+    if (!_isEdit && debitVal > 0) {
+      parts.add('${sw ? 'Deni' : 'Debit'} ${formatMoney(debitVal, currency)}');
+    }
+    if (_email.trim().isNotEmpty) {
+      parts.add(_email.trim());
+    }
+    if (_address.trim().isNotEmpty) {
+      parts.add(_address.trim());
+    }
+    if (parts.isEmpty) {
+      return _isEdit
+          ? (sw
+              ? 'Barua pepe, anwani na lebo za mteja'
+              : 'Email, address & customer tags')
+          : (sw
+              ? 'Barua pepe, anwani, lebo na deni la awali'
+              : 'Email, address, tags & opening debit');
+    }
+    return parts.join(' · ');
   }
 
   Future<void> _save() async {
@@ -67,8 +133,8 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
 
     final name = _nameCtrl.text.trim();
     final phone = _phoneCtrl.text.trim();
-    final email = _emailCtrl.text.trim();
-    final address = _addressCtrl.text.trim();
+    final email = _email.trim();
+    final address = _address.trim();
 
     if (name.isEmpty) {
       showSqToast(
@@ -97,7 +163,7 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
     }
 
     double openingDebit = 0;
-    final rawDebit = _debitAmountCtrl.text.trim().replaceAll(',', '');
+    final rawDebit = _debitAmount.trim().replaceAll(',', '');
     if (!_isEdit && rawDebit.isNotEmpty) {
       final parsed = double.tryParse(rawDebit);
       if (parsed == null || parsed < 0) {
@@ -134,7 +200,7 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
       if (existing == null) {
         await store.addCustomer(customer);
         if (openingDebit > 0) {
-          final rawNote = _debitNoteCtrl.text.trim();
+          final rawNote = _debitNote.trim();
           savedCustomer = await store.recordDebtCharge(
                 customerId: customer.id,
                 amount: openingDebit,
@@ -185,37 +251,164 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.only(bottom: 32),
+              padding: const EdgeInsets.only(bottom: 24),
               children: [
-                Container(
-                  color: SqColors.canvas,
-                  padding: const EdgeInsets.all(16),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        sw ? 'TAARIFA ZA MTEJA' : 'CUSTOMER DETAILS',
-                        style: SqText.sectionLabel,
-                      ),
-                      const SizedBox(height: 12),
                       TextField(
                         controller: _nameCtrl,
+                        autofocus: !_isEdit,
                         textCapitalization: TextCapitalization.words,
+                        textInputAction: TextInputAction.next,
                         decoration: InputDecoration(
                           labelText: sw ? 'Jina kamili *' : 'Full name *',
                           hintText: sw ? 'mf. Amina Hassan' : 'e.g. Jane Doe',
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       TextField(
                         controller: _phoneCtrl,
                         keyboardType: TextInputType.phone,
+                        textInputAction: TextInputAction.done,
                         decoration: InputDecoration(
                           labelText: sw ? 'Namba ya simu *' : 'Phone number *',
                           hintText: '+255 7XX XXX XXX',
                         ),
                       ),
-                      const SizedBox(height: 12),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, thickness: 1, color: SqColors.hairline),
+                SqRow(
+                  minHeight: 64,
+                  leading: Icon(
+                    Icons.tune_rounded,
+                    size: 20,
+                    color: SqColors.ink,
+                  ),
+                  title: sw ? 'Maelezo zaidi' : 'More details',
+                  subtitle: _moreSummary(sw, currency),
+                  showChevron: true,
+                  showDivider: false,
+                  onTap: _openMoreDetails,
+                ),
+              ],
+            ),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              color: SqColors.canvas,
+              border: Border(top: BorderSide(color: SqColors.divider)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: SqPrimaryPillButton(
+                  label: _saving
+                      ? (sw ? 'Inahifadhi…' : 'Saving…')
+                      : _isEdit
+                          ? (sw ? 'Hifadhi mabadiliko' : 'Save changes')
+                          : (sw ? 'Hifadhi mteja' : 'Save customer'),
+                  onPressed: _saving ? null : _save,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dedicated supporting screen for optional customer fields:
+/// Email, Address, Groups & Tags, and Opening Debit balance.
+class SquareCustomerMoreScreen extends StatefulWidget {
+  const SquareCustomerMoreScreen({
+    super.key,
+    required this.initial,
+    required this.isEdit,
+  });
+
+  final CustomerExtraDetails initial;
+  final bool isEdit;
+
+  @override
+  State<SquareCustomerMoreScreen> createState() =>
+      _SquareCustomerMoreScreenState();
+}
+
+class _SquareCustomerMoreScreenState extends State<SquareCustomerMoreScreen> {
+  late final TextEditingController _emailCtrl;
+  late final TextEditingController _addressCtrl;
+  late final TextEditingController _debitAmountCtrl;
+  late final TextEditingController _debitNoteCtrl;
+  late Set<String> _tags;
+
+  @override
+  void initState() {
+    super.initState();
+    _emailCtrl = TextEditingController(text: widget.initial.email);
+    _addressCtrl = TextEditingController(text: widget.initial.address);
+    _debitAmountCtrl = TextEditingController(text: widget.initial.debitAmount);
+    _debitNoteCtrl = TextEditingController(text: widget.initial.debitNote);
+    _tags = Set<String>.from(widget.initial.tags);
+  }
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _addressCtrl.dispose();
+    _debitAmountCtrl.dispose();
+    _debitNoteCtrl.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    Navigator.of(context).pop(
+      CustomerExtraDetails(
+        email: _emailCtrl.text.trim(),
+        address: _addressCtrl.text.trim(),
+        tags: _tags,
+        debitAmount: _debitAmountCtrl.text.trim(),
+        debitNote: _debitNoteCtrl.text.trim(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    SqThemeScope.watch(context);
+    final store = context.watch<PosLocalStore>();
+    final sw = store.languageCode == 'sw';
+    final currency = store.profile.currency;
+
+    return Scaffold(
+      backgroundColor: SqColors.canvas,
+      body: Column(
+        children: [
+          SqModalHeader(
+            title: sw ? 'Maelezo zaidi' : 'More details',
+            useBack: true,
+            actionLabel: sw ? 'Tayari' : 'Done',
+            onAction: _done,
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 32),
+              children: [
+                SqSectionHeader(
+                  title: sw ? 'MAWASILIANO' : 'CONTACT',
+                  subtleBackground: true,
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                       TextField(
                         controller: _emailCtrl,
                         keyboardType: TextInputType.emailAddress,
@@ -237,54 +430,43 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                Container(
-                  color: SqColors.canvas,
+                SqSectionHeader(
+                  title: sw ? 'LEBO ZA MTEJA' : 'GROUPS & TAGS',
+                  subtleBackground: true,
+                ),
+                Padding(
                   padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        sw ? 'LEBO ZA MTEJA' : 'GROUPS & TAGS',
-                        style: SqText.sectionLabel,
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: kSquareCustomerTags.map((tag) {
-                          final selected = _tags.contains(tag);
-                          return SqFilterChip(
-                            label: tag,
-                            selected: selected,
-                            onTap: () {
-                              setState(() {
-                                if (selected) {
-                                  _tags.remove(tag);
-                                } else {
-                                  _tags.add(tag);
-                                }
-                              });
-                            },
-                          );
-                        }).toList(),
-                      ),
-                    ],
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: kSquareCustomerTags.map((tag) {
+                      final selected = _tags.contains(tag);
+                      return SqFilterChip(
+                        label: tag,
+                        selected: selected,
+                        onTap: () {
+                          setState(() {
+                            if (selected) {
+                              _tags.remove(tag);
+                            } else {
+                              _tags.add(tag);
+                            }
+                          });
+                        },
+                      );
+                    }).toList(),
                   ),
                 ),
-                if (!_isEdit) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    color: SqColors.canvas,
+                if (!widget.isEdit) ...[
+                  SqSectionHeader(
+                    title: sw ? 'DENI LA AWALI (HIARI)' : 'OPENING DEBIT (OPTIONAL)',
+                    subtleBackground: true,
+                  ),
+                  Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
-                          sw ? 'REKODI YA DENI (HIARI)' : 'DEBIT TRACKING (OPTIONAL)',
-                          style: SqText.sectionLabel,
-                        ),
-                        const SizedBox(height: 4),
                         Text(
                           sw
                               ? 'Rekodi deni la mteja moja kwa moja bila kuunda mauzo.'
@@ -322,6 +504,22 @@ class _SquareCustomerFormScreenState extends State<SquareCustomerFormScreen> {
                   ),
                 ],
               ],
+            ),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              color: SqColors.canvas,
+              border: Border(top: BorderSide(color: SqColors.divider)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: SqPrimaryPillButton(
+                  label: sw ? 'Tumia maelezo' : 'Apply details',
+                  onPressed: _done,
+                ),
+              ),
             ),
           ),
         ],

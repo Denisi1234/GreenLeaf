@@ -255,7 +255,6 @@ class _SquareLoginScreenState extends State<SquareLoginScreen> {
                       controller: _passwordCtrl,
                       enabled: !_busy,
                       obscureText: _obscure,
-                      keyboardType: TextInputType.visiblePassword,
                       enableSuggestions: false,
                       autocorrect: false,
                       textInputAction: TextInputAction.done,
