@@ -518,6 +518,7 @@ class _AzaMapboxShopsMapState extends State<AzaMapboxShopsMap> {
                       children: [
                         ShopPhoto(
                           shopId: selected.id,
+                          imageUrl: selected.imageUrl,
                           width: 58,
                           height: 58,
                           radius: AzaRadius.md,

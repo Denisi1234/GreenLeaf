@@ -89,7 +89,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final displayed = _filterIdx == 0 ? activeOrders : pastOrders;
 
     return ColoredBox(
-      color: MarketplaceTheme.homeCanvas,
+      color: MarketplaceTheme.surface,
       child: Column(
         children: [
           AzaTopBar(
@@ -358,50 +358,53 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                   ],
                                 ),
                               ),
-                              InkWell(
-                                onTap: () => _openOrderDetail(context, order),
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    14,
-                                    12,
-                                    12,
-                                    13,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              order.shopName,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: AzaText.modalTitle,
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              '${order.id} · $itemCount ${itemCount == 1 ? 'item' : 'items'} · ${sw ? 'Angalia maelezo' : 'Track & receipt'}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: AzaText.caption,
-                                            ),
-                                          ],
+                              Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () => _openOrderDetail(context, order),
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      14,
+                                      12,
+                                      12,
+                                      13,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                order.shopName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AzaText.modalTitle,
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                '${order.id} · $itemCount ${itemCount == 1 ? 'item' : 'items'} · ${sw ? 'Angalia maelezo' : 'Track & receipt'}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AzaText.caption,
+                                              ),
+                                            ],
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        formatTzs(order.totalTzs),
-                                        style: AzaText.rowAmount,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      const Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 20,
-                                        color: MarketplaceTheme.chevron,
-                                      ),
-                                    ],
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          formatTzs(order.totalTzs),
+                                          style: AzaText.rowAmount,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        const Icon(
+                                          Icons.chevron_right_rounded,
+                                          size: 20,
+                                          color: MarketplaceTheme.chevron,
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),

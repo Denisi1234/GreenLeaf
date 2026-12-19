@@ -56,6 +56,27 @@ class SavedAddress {
   final String instructions;
   final double latitude;
   final double longitude;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'label': label,
+        'area': area,
+        'street': street,
+        'instructions': instructions,
+        'latitude': latitude,
+        'longitude': longitude,
+      };
+
+  factory SavedAddress.fromJson(Map<String, dynamic> json) => SavedAddress(
+        id: (json['id'] ?? 'addr-${DateTime.now().millisecondsSinceEpoch}')
+            .toString(),
+        label: (json['label'] ?? 'Home').toString(),
+        area: (json['area'] ?? '').toString(),
+        street: (json['street'] ?? '').toString(),
+        instructions: (json['instructions'] ?? '').toString(),
+        latitude: (json['latitude'] as num?)?.toDouble() ?? -6.7748,
+        longitude: (json['longitude'] as num?)?.toDouble() ?? 39.2485,
+      );
 }
 
 class MarketplaceShop {
@@ -79,6 +100,7 @@ class MarketplaceShop {
     required this.accentColorValue,
     this.isLivePos = false,
     this.phone,
+    this.imageUrl,
     this.latitude = -6.7685,
     this.longitude = 39.2570,
   });
@@ -102,6 +124,7 @@ class MarketplaceShop {
   final int accentColorValue;
   final bool isLivePos;
   final String? phone;
+  final String? imageUrl;
   final double latitude;
   final double longitude;
 }
@@ -132,6 +155,7 @@ class CanonicalProduct {
     this.barcode,
     required this.description,
     required this.emoji,
+    this.imageUrl,
     required this.priceHistory,
   });
 
@@ -145,6 +169,7 @@ class CanonicalProduct {
   final String? barcode;
   final String description;
   final String emoji;
+  final String? imageUrl;
   final List<PriceObservation> priceHistory;
 }
 
@@ -473,4 +498,72 @@ class ShoppingListComparison {
   final List<String> unmatched;
   final List<BasketShopOption> shopOptions;
   final int splitBestTotalTzs;
+}
+
+class CustomerAccountSession {
+  const CustomerAccountSession({
+    required this.apiBaseUrl,
+    required this.token,
+    required this.customerId,
+    required this.name,
+    required this.phone,
+    this.expiresAt = 0,
+  });
+
+  final String apiBaseUrl;
+  final String token;
+  final String customerId;
+  final String name;
+  final String phone;
+  final int expiresAt;
+
+  CustomerAccountSession copyWith({
+    String? name,
+    String? phone,
+    int? expiresAt,
+  }) {
+    return CustomerAccountSession(
+      apiBaseUrl: apiBaseUrl,
+      token: token,
+      customerId: customerId,
+      name: name ?? this.name,
+      phone: phone ?? this.phone,
+      expiresAt: expiresAt ?? this.expiresAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'apiBaseUrl': apiBaseUrl,
+        'token': token,
+        'customerId': customerId,
+        'name': name,
+        'phone': phone,
+        'expiresAt': expiresAt,
+      };
+
+  factory CustomerAccountSession.fromJson(Map<String, dynamic> json) =>
+      CustomerAccountSession(
+        apiBaseUrl: (json['apiBaseUrl'] ?? '').toString(),
+        token: (json['token'] ?? '').toString(),
+        customerId: (json['customerId'] ?? '').toString(),
+        name: (json['name'] ?? '').toString(),
+        phone: (json['phone'] ?? '').toString(),
+        expiresAt: (json['expiresAt'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class CustomerRemoteAccount {
+  const CustomerRemoteAccount({
+    required this.session,
+    required this.defaultPaymentMethod,
+    required this.addresses,
+    required this.favoriteShopIds,
+    required this.favoriteProductIds,
+  });
+
+  final CustomerAccountSession session;
+  final PaymentMethod defaultPaymentMethod;
+  final List<SavedAddress> addresses;
+  final List<String> favoriteShopIds;
+  final List<String> favoriteProductIds;
 }

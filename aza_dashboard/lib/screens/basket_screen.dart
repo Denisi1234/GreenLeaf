@@ -459,6 +459,7 @@ class _AzaCartItemRow extends StatelessWidget {
             child: ProductPhoto(
               skuKey: product?.skuKey ?? item.itemCode,
               category: product?.category ?? 'General',
+              imageUrl: product?.imageUrl,
               radius: 6,
             ),
           ),

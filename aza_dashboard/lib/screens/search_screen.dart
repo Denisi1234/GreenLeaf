@@ -1,15 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../models/marketplace_models.dart';
 import '../state/marketplace_state.dart';
 import '../theme/marketplace_theme.dart';
 import '../widgets/aza_ui.dart';
+import '../widgets/floating_cart_bar.dart';
 import '../widgets/minimal_thumb.dart';
+import 'basket_screen.dart';
 import 'item_detail_sheet.dart';
 import 'shop_storefront_screen.dart';
 import 'shopping_list_screen.dart';
 
-/// Full-screen Search with barcode/item-code price check & Shopping List comparator.
+/// Production Search screen modeled on Instacart & Wolt:
+/// - Pure `#FFFFFF` canvas + borderless `#F3F4F6` pill search input
+/// - Universal grocery staple quick-chips (no hardcoded neighborhood names)
+/// - Instant `+` / `[- 1 +]` quick-add stepper directly on product search rows
+/// - Docked `FloatingCartBar` so shoppers can add multiple items & open basket
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
@@ -22,13 +30,13 @@ class _SearchScreenState extends State<SearchScreen> {
   String _query = '';
 
   static const List<String> _trendingTerms = <String>[
-    'Korie',
+    'Cooking Oil',
     'Sembe',
     'Sugar',
     'Milk',
     'Rice',
+    'Water',
     'Omo',
-    'Mikocheni',
   ];
 
   @override
@@ -150,6 +158,7 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<MarketplaceState>();
+    final sw = state.isSwahili;
     final q = _query.trim().toLowerCase();
 
     final matchedShops = state.allShops.where((s) {
@@ -169,11 +178,11 @@ class _SearchScreenState extends State<SearchScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: MarketplaceTheme.canvas,
+      backgroundColor: MarketplaceTheme.surface,
       body: Column(
         children: [
-          const AzaTopBar(
-            title: 'Search',
+          AzaTopBar(
+            title: sw ? 'Tafuta' : 'Search',
             showBack: true,
             showDivider: false,
           ),
@@ -183,11 +192,13 @@ class _SearchScreenState extends State<SearchScreen> {
               controller: _ctrl,
               autofocus: true,
               pill: true,
-              hintText: 'Search shops, products, or barcode...',
+              hintText: sw
+                  ? 'Tafuta maduka, bidhaa au msimbopau...'
+                  : 'Search shops, groceries, or barcode...',
               onChanged: (v) => setState(() => _query = v),
             ),
           ),
-          const Divider(height: 1, color: MarketplaceTheme.divider),
+          const Divider(height: 1, color: MarketplaceTheme.hairline),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.only(bottom: 28),
@@ -199,8 +210,12 @@ class _SearchScreenState extends State<SearchScreen> {
                       size: 20,
                       color: MarketplaceTheme.ink,
                     ),
-                    title: 'Compare a shopping list',
-                    subtitle: 'Paste items to find the lowest total across shops',
+                    title: sw
+                        ? 'Linganisha orodha ya manunuzi'
+                        : 'Compare a shopping list',
+                    subtitle: sw
+                        ? 'Bandika bidhaa upate duka lenye bei nafuu'
+                        : 'Paste items to find the lowest total across shops',
                     showChevron: true,
                     onTap: () {
                       Navigator.of(context).push(
@@ -216,13 +231,18 @@ class _SearchScreenState extends State<SearchScreen> {
                       size: 20,
                       color: MarketplaceTheme.ink,
                     ),
-                    title: 'Check price by barcode',
-                    subtitle: 'Look up an exact product across nearby shops',
+                    title: sw
+                        ? 'Angalia bei kwa msimbopau'
+                        : 'Check price by barcode',
+                    subtitle: sw
+                        ? 'Tafuta bidhaa halisi kwenye maduka ya karibu'
+                        : 'Look up an exact product across nearby shops',
                     showChevron: true,
+                    showDivider: false,
                     onTap: () => _showBarcodeLookupSheet(context, state),
                   ),
-                  const AzaSectionHeader(
-                    title: 'POPULAR SEARCHES',
+                  AzaSectionHeader(
+                    title: sw ? ' BIDHAA MAARUFU' : 'POPULAR SEARCHES',
                     subtleBackground: true,
                   ),
                   Padding(
@@ -250,15 +270,17 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                     ...matchedShops.map(
                       (shop) => AzaRow(
-                        minHeight: 66,
+                        minHeight: 68,
                         leading: ShopPhoto(
                           shopId: shop.id,
-                          width: 44,
-                          height: 44,
-                          radius: AzaRadius.md,
+                          imageUrl: shop.imageUrl,
+                          width: 46,
+                          height: 46,
+                          radius: 12,
                         ),
                         title: shop.name,
-                        subtitle: '${shop.area} · ${shop.distanceKm} km',
+                        subtitle:
+                            '★ ${shop.rating.toStringAsFixed(1)} · ${shop.distanceKm.toStringAsFixed(1)} km · ${shop.etaMinutes}',
                         showChevron: true,
                         onTap: () {
                           Navigator.of(context).push(
@@ -289,36 +311,31 @@ class _SearchScreenState extends State<SearchScreen> {
                       final best = state.lowestInStockListing(product.id);
                       final shop =
                           best != null ? state.shopById(best.shopId) : null;
-                      return AzaRow(
-                        minHeight: 66,
-                        leading: Container(
-                          width: 44,
-                          height: 44,
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: MarketplaceTheme.surfaceSubtle,
-                            borderRadius: BorderRadius.circular(AzaRadius.md),
-                            border:
-                                Border.all(color: MarketplaceTheme.hairline),
-                          ),
-                          child: ProductPhoto(
-                            skuKey: product.skuKey,
-                            category: product.category,
-                            radius: AzaRadius.sm,
-                          ),
-                        ),
-                        title: '${product.brand} ${product.name}',
-                        subtitle: best != null && shop != null
-                            ? '${product.sizeLabel} · ${shop.name}'
-                            : product.sizeLabel,
-                        trailingText:
-                            best != null ? formatTzs(best.priceTzs) : null,
-                        showChevron: true,
+                      final qty =
+                          best != null ? state.qtyInCartForListing(best.id) : 0;
+
+                      return _SearchProductRow(
+                        product: product,
+                        bestListing: best,
+                        bestShop: shop,
+                        qtyInCart: qty,
                         onTap: () => showItemDetailSheet(
                           context,
                           product,
                           preferredListing: best,
                         ),
+                        onAdd: best == null
+                            ? null
+                            : () {
+                                HapticFeedback.selectionClick();
+                                state.addToCart(best, product);
+                              },
+                        onIncrement: best == null
+                            ? null
+                            : () => state.updateCartQty(best.id, 1),
+                        onDecrement: best == null
+                            ? null
+                            : () => state.updateCartQty(best.id, -1),
                       );
                     }),
                 ],
@@ -326,6 +343,174 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ),
         ],
+      ),
+      bottomNavigationBar: FloatingCartBar(
+        onTap: () => showCheckoutSheet(
+          context,
+          onOrderPlaced: () => Navigator.of(context).pop(),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchProductRow extends StatelessWidget {
+  const _SearchProductRow({
+    required this.product,
+    required this.bestListing,
+    required this.bestShop,
+    required this.qtyInCart,
+    required this.onTap,
+    this.onAdd,
+    this.onIncrement,
+    this.onDecrement,
+  });
+
+  final CanonicalProduct product;
+  final ShopListing? bestListing;
+  final MarketplaceShop? bestShop;
+  final int qtyInCart;
+  final VoidCallback onTap;
+  final VoidCallback? onAdd;
+  final VoidCallback? onIncrement;
+  final VoidCallback? onDecrement;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: MarketplaceTheme.hairline)),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        child: Row(
+          children: [
+            Container(
+              width: 54,
+              height: 54,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF7F8FA),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: ProductPhoto(
+                skuKey: product.skuKey,
+                category: product.category,
+                imageUrl: product.imageUrl,
+                radius: 6,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (bestListing != null)
+                    Text(
+                      formatTzs(bestListing!.priceTzs),
+                      style: AzaText.rowAmount.copyWith(fontSize: 14.5),
+                    ),
+                  Text(
+                    '${product.brand} ${product.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AzaText.rowTitle.copyWith(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    bestShop != null
+                        ? '${product.sizeLabel} · ${bestShop!.name}'
+                        : product.sizeLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AzaText.caption.copyWith(fontSize: 11.5),
+                  ),
+                ],
+              ),
+            ),
+            if (bestListing != null) ...[
+              const SizedBox(width: 10),
+              AnimatedSwitcher(
+                duration: AzaMotion.fast,
+                child: qtyInCart > 0
+                    ? Container(
+                        key: const ValueKey<String>('qty'),
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: MarketplaceTheme.primary,
+                          borderRadius: BorderRadius.circular(AzaRadius.pill),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            GestureDetector(
+                              onTap: onDecrement,
+                              behavior: HitTestBehavior.opaque,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 6,
+                                ),
+                                child: Icon(
+                                  Icons.remove_rounded,
+                                  size: 14,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '$qtyInCart',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                                fontFeatures: AzaText.tabular,
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: onIncrement,
+                              behavior: HitTestBehavior.opaque,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 6,
+                                ),
+                                child: Icon(
+                                  Icons.add,
+                                  size: 14,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : GestureDetector(
+                        key: const ValueKey<String>('add'),
+                        onTap: onAdd,
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          alignment: Alignment.center,
+                          decoration: const BoxDecoration(
+                            color: MarketplaceTheme.controlFill,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.add,
+                            size: 18,
+                            color: MarketplaceTheme.ink,
+                          ),
+                        ),
+                      ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

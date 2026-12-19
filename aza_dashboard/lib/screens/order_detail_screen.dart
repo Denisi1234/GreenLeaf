@@ -379,117 +379,51 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   ),
                 ],
 
-                // 5-stage connected order progress
+                // Bolt Food / Wolt Horizontal Segmented Order Progress
                 AzaSectionHeader(
                   title: sw ? 'HALI YA ODA' : 'STATUS',
                   subtleBackground: true,
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                   child: Column(
-                    children: OrderStage.values.map((stage) {
-                      final isLast = stage == OrderStage.values.last;
-                      final isCurrent = stage == order.stage;
-                      final done = stage.index < order.stage.index ||
-                          (isCurrent && order.stage == OrderStage.completed);
-                      final lineDone = stage.index < order.stage.index;
-
-                      return IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SizedBox(
-                              width: 22,
-                              child: Column(
-                                children: [
-                                  Container(
-                                    width: isCurrent ? 18 : 14,
-                                    height: isCurrent ? 18 : 14,
-                                    margin: EdgeInsets.only(
-                                      top: isCurrent ? 1 : 3,
-                                    ),
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: done
-                                          ? MarketplaceTheme.positiveFg
-                                          : isCurrent
-                                              ? MarketplaceTheme.positiveBg
-                                              : MarketplaceTheme.surface,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: done || isCurrent
-                                            ? MarketplaceTheme.positiveFg
-                                            : MarketplaceTheme.borderStrong,
-                                        width: isCurrent ? 2 : 1.5,
-                                      ),
-                                    ),
-                                    child: done
-                                        ? const Icon(
-                                            Icons.check_rounded,
-                                            size: 10,
-                                            color: Colors.white,
-                                          )
-                                        : isCurrent
-                                            ? Container(
-                                                width: 6,
-                                                height: 6,
-                                                decoration: const BoxDecoration(
-                                                  color: MarketplaceTheme
-                                                      .positiveFg,
-                                                  shape: BoxShape.circle,
-                                                ),
-                                              )
-                                            : null,
-                                  ),
-                                  if (!isLast)
-                                    Expanded(
-                                      child: Container(
-                                        width: 1.6,
-                                        margin: const EdgeInsets.symmetric(
-                                          vertical: 2,
-                                        ),
-                                        color: lineDone
-                                            ? MarketplaceTheme.positiveFg
-                                            : MarketplaceTheme.divider,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Padding(
-                                padding: EdgeInsets.only(
-                                  bottom: isLast ? 0 : 12,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${order.stage.label} · $etaSummary',
+                        style: AzaText.pageTitle.copyWith(fontSize: 18.5),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        order.stage.subtitle,
+                        style: AzaText.rowSubtitle.copyWith(fontSize: 13),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: List<Widget>.generate(
+                          OrderStage.values.length,
+                          (i) {
+                            final active = i <= order.stage.index;
+                            return Expanded(
+                              child: Container(
+                                height: 5,
+                                margin: EdgeInsets.only(
+                                  right:
+                                      i == OrderStage.values.length - 1 ? 0 : 6,
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      stage.label,
-                                      style: AzaText.label.copyWith(
-                                        fontSize: 13,
-                                        fontWeight: (done || isCurrent)
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                        color: (done || isCurrent)
-                                            ? MarketplaceTheme.ink
-                                            : MarketplaceTheme.subInk,
-                                      ),
-                                    ),
-                                    Text(
-                                      stage.subtitle,
-                                      style: AzaText.caption
-                                          .copyWith(fontSize: 11.5),
-                                    ),
-                                  ],
+                                decoration: BoxDecoration(
+                                  color: active
+                                      ? MarketplaceTheme.positiveFg
+                                      : MarketplaceTheme.border,
+                                  borderRadius:
+                                      BorderRadius.circular(AzaRadius.pill),
                                 ),
                               ),
-                            ),
-                          ],
+                            );
+                          },
                         ),
-                      );
-                    }).toList(),
+                      ),
+                    ],
                   ),
                 ),
 
@@ -526,6 +460,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           child: ProductPhoto(
                             skuKey: prod?.skuKey ?? item.itemCode,
                             category: prod?.category ?? 'General',
+                            imageUrl: prod?.imageUrl,
                             radius: 4,
                           ),
                         ),

@@ -162,3 +162,22 @@ CREATE TABLE IF NOT EXISTS marketplace_price_alerts (
     active INTEGER NOT NULL DEFAULT 1,
     created_at VARCHAR(32) NOT NULL
 );
+CREATE TABLE IF NOT EXISTS marketplace_customers (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(200) NOT NULL,
+    phone VARCHAR(32) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    default_payment_method VARCHAR(32) NOT NULL DEFAULT 'mpesa',
+    addresses_json MEDIUMTEXT,
+    favorites_json MEDIUMTEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at VARCHAR(32) NOT NULL,
+    updated_at VARCHAR(32) NOT NULL
+);
+CREATE TABLE IF NOT EXISTS marketplace_customer_tokens (
+    token_hash VARCHAR(64) PRIMARY KEY,
+    customer_id VARCHAR(64) NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at VARCHAR(32) NOT NULL,
+    FOREIGN KEY (customer_id) REFERENCES marketplace_customers(id) ON DELETE CASCADE
+);

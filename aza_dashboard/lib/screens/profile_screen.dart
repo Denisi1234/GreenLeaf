@@ -2,18 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/marketplace_models.dart';
-import '../services/aza_pos_api_client.dart';
 import '../state/marketplace_state.dart';
 import '../theme/marketplace_theme.dart';
 import '../widgets/address_picker_sheet.dart';
 import '../widgets/aza_ui.dart';
+import 'customer_auth_screen.dart';
 import 'favorites_screen.dart';
 import 'shopping_list_screen.dart';
 
-/// Consumer Account screen modeled directly on Aza POS's `SquareMoreScreen`:
-/// - Calm identity row + clean hairline navigation rows
-/// - Secondary power tools (Shopping List Comparator & Price Alerts) live on
-///   the dedicated `ShoppingToolsScreen` supporting screen
+/// Consumer Account screen connected directly to real customer authentication
+/// (`CustomerAuthScreen`):
+/// - Signed-out guests get prominent `Create account` & `Sign in` CTAs right at top
+/// - Signed-in customers see their live synced profile, `Change password`, and `Sign out`
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key, this.onOpenOrdersTab});
   final VoidCallback? onOpenOrdersTab;
@@ -24,6 +24,8 @@ class ProfileScreen extends StatelessWidget {
   ) async {
     final nameCtrl = TextEditingController(text: state.customerName);
     final phoneCtrl = TextEditingController(text: state.customerPhone);
+    final isSignedIn = state.isSignedIn;
+
     await showAzaModalSheet<void>(
       context: context,
       builder: (ctx) => AzaSheetScope(
@@ -60,9 +62,14 @@ class ProfileScreen extends StatelessWidget {
                       const SizedBox(height: 12),
                       TextField(
                         controller: phoneCtrl,
+                        enabled: !isSignedIn,
                         keyboardType: TextInputType.phone,
-                        decoration:
-                            const InputDecoration(labelText: 'Phone Number'),
+                        decoration: InputDecoration(
+                          labelText: 'Phone Number',
+                          helperText: isSignedIn
+                              ? 'Verified sign-in phone number'
+                              : null,
+                        ),
                       ),
                       const SizedBox(height: 16),
                       AzaPrimaryPillButton(
@@ -131,103 +138,6 @@ class ProfileScreen extends StatelessWidget {
             }),
             const SizedBox(height: 8),
           ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showSignInSheet(
-    BuildContext context,
-    MarketplaceState state,
-  ) async {
-    final phoneCtrl = TextEditingController(text: state.customerPhone);
-    final passCtrl = TextEditingController();
-    var loading = false;
-    String? err;
-
-    await showAzaModalSheet<void>(
-      context: context,
-      builder: (ctx) => AzaSheetScope(
-        disposables: <ChangeNotifier>[phoneCtrl, passCtrl],
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            return Padding(
-              padding:
-                  EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const AzaModalHeader(
-                      title: 'Sign in',
-                      subtitle: 'Sync your orders and saved items',
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          TextField(
-                            controller: phoneCtrl,
-                            keyboardType: TextInputType.phone,
-                            decoration: const InputDecoration(
-                              labelText: 'Phone Number',
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: passCtrl,
-                            obscureText: true,
-                            decoration:
-                                const InputDecoration(labelText: 'Password'),
-                          ),
-                          if (err != null) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              err!,
-                              style: AzaText.caption.copyWith(
-                                color: MarketplaceTheme.danger,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 16),
-                          AzaPrimaryPillButton(
-                            busy: loading,
-                            label: 'Continue',
-                            onPressed: loading
-                                ? null
-                                : () async {
-                                    setSheetState(() {
-                                      loading = true;
-                                      err = null;
-                                    });
-                                    try {
-                                      await state.connectAzaPos(
-                                        AzaPosApiClient.defaultApiBaseUrl,
-                                        phoneCtrl.text.trim(),
-                                        passCtrl.text,
-                                      );
-                                      if (!ctx.mounted) return;
-                                      Navigator.of(ctx).pop();
-                                      showAzaToast(context, 'Signed in');
-                                    } catch (e) {
-                                      setSheetState(() {
-                                        loading = false;
-                                        err = e.toString();
-                                      });
-                                    }
-                                  },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
         ),
       ),
     );
@@ -306,7 +216,7 @@ class ProfileScreen extends StatelessWidget {
                     _PolicyBlock(
                       heading: 'Receipts & account data',
                       body:
-                          'Downloaded PDF receipts are stored locally on your device. Saved addresses, favorites, and price alerts remain under your control and can be edited or removed anytime.',
+                          'Downloaded PDF receipts are stored locally on your device. Saved addresses, favorites, and price alerts sync securely to your Aza Market account when signed in.',
                     ),
                   ],
                 ),
@@ -323,197 +233,266 @@ class ProfileScreen extends StatelessWidget {
     final state = context.watch<MarketplaceState>();
     final sw = state.isSwahili;
     final addr = state.activeAddress;
+    final signedIn = state.isSignedIn;
 
-    return Column(
-      children: [
-        AzaTopBar(title: sw ? 'Akaunti' : 'Account'),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: 32),
-            children: [
-              // Identity row matching Aza POS `SquareMoreScreen`
-              AzaRow(
-                minHeight: 76,
-                leading: AzaAvatar(name: state.customerName, size: 46),
-                title: state.customerName,
-                subtitle: state.customerPhone,
-                trailing: Text(
-                  sw ? 'Hariri' : 'Edit',
-                  style: AzaText.label.copyWith(
-                    color: MarketplaceTheme.accentBlue,
+    return ColoredBox(
+      color: MarketplaceTheme.surface,
+      child: Column(
+        children: [
+          AzaTopBar(title: sw ? 'Akaunti' : 'Account'),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 32),
+              children: [
+                if (signedIn)
+                  AzaRow(
+                    minHeight: 76,
+                    leading: AzaAvatar(name: state.customerName, size: 46),
+                    title: state.customerName,
+                    subtitle: state.customerPhone,
+                    trailing: Text(
+                      sw ? 'Hariri' : 'Edit',
+                      style: AzaText.label.copyWith(
+                        color: MarketplaceTheme.accentBlue,
+                      ),
+                    ),
+                    showChevron: true,
+                    showDivider: false,
+                    onTap: () => _showEditProfile(context, state),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          sw
+                              ? 'Ingia au fungua akaunti'
+                              : 'Sign in or create an account',
+                          style: AzaText.pageTitle.copyWith(fontSize: 20),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          sw
+                              ? 'Sawazisha oda zako, anwani za uwasilishaji na bidhaa ulizohifadhi.'
+                              : 'Sync your orders, delivery addresses, and saved items to your account.',
+                          style: AzaText.rowSubtitle,
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: AzaPrimaryPillButton(
+                                height: 44,
+                                label: sw ? 'Fungua akaunti' : 'Create account',
+                                onPressed: () => openCustomerAuthScreen(
+                                  context,
+                                  initialMode: CustomerAuthMode.createAccount,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: AzaSecondaryPillButton(
+                                height: 44,
+                                label: sw ? 'Ingia' : 'Sign in',
+                                onPressed: () => openCustomerAuthScreen(
+                                  context,
+                                  initialMode: CustomerAuthMode.signIn,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                const AzaSectionHeader(
+                  title: 'SHOPPING',
+                  subtleBackground: true,
+                ),
+                AzaRow(
+                  leading: const Icon(
+                    Icons.location_on_outlined,
+                    size: 21,
+                    color: MarketplaceTheme.ink,
+                  ),
+                  title: sw ? 'Anuani za Uwasilishaji' : 'Delivery Addresses',
+                  subtitle: '${addr.label} · ${addr.street}',
+                  showChevron: true,
+                  onTap: () => showAddressPickerSheet(context),
+                ),
+                AzaRow(
+                  leading: const Icon(
+                    Icons.account_balance_wallet_outlined,
+                    size: 21,
+                    color: MarketplaceTheme.ink,
+                  ),
+                  title: sw ? 'Njia za Malipo' : 'Payment Methods',
+                  subtitle: state.defaultPaymentMethod.label,
+                  showChevron: true,
+                  onTap: () => _showPaymentMethods(context, state),
+                ),
+                AzaRow(
+                  leading: const Icon(
+                    Icons.favorite_border_rounded,
+                    size: 21,
+                    color: MarketplaceTheme.ink,
+                  ),
+                  title: sw
+                      ? 'Maduka & Bidhaa Zilizohifadhiwa'
+                      : 'Saved Shops & Items',
+                  trailingText: '${state.savedCount}',
+                  showChevron: true,
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const FavoritesScreen(),
+                      ),
+                    );
+                  },
+                ),
+                AzaRow(
+                  leading: const Icon(
+                    Icons.tune_rounded,
+                    size: 21,
+                    color: MarketplaceTheme.ink,
+                  ),
+                  title: sw ? 'Zana za Ununuzi' : 'Shopping Tools',
+                  subtitle: sw
+                      ? 'Linganisha orodha & tahadhari za bei'
+                      : 'Compare lists & price alerts',
+                  trailingText: state.priceAlerts.isNotEmpty
+                      ? '${state.priceAlerts.length}'
+                      : null,
+                  showChevron: true,
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ShoppingToolsScreen(),
+                      ),
+                    );
+                  },
+                ),
+                AzaRow(
+                  leading: const Icon(
+                    Icons.receipt_long_outlined,
+                    size: 21,
+                    color: MarketplaceTheme.ink,
+                  ),
+                  title: sw ? 'Historia ya Oda' : 'Order History',
+                  trailingText: '${state.orders.length}',
+                  showChevron: true,
+                  showDivider: false,
+                  onTap: onOpenOrdersTab,
+                ),
+
+                const AzaSectionHeader(
+                  title: 'PREFERENCES',
+                  subtleBackground: true,
+                ),
+                AzaSwitchRow(
+                  leading: const Icon(
+                    Icons.language_rounded,
+                    size: 21,
+                    color: MarketplaceTheme.ink,
+                  ),
+                  title: 'Kiswahili',
+                  subtitle: sw
+                      ? 'Lugha ya sasa: Kiswahili'
+                      : 'Switch app language to Swahili',
+                  value: sw,
+                  onChanged: (_) => state.toggleLanguage(),
+                ),
+                if (signedIn)
+                  AzaRow(
+                    leading: const Icon(
+                      Icons.lock_outline_rounded,
+                      size: 21,
+                      color: MarketplaceTheme.ink,
+                    ),
+                    title: sw ? 'Badilisha nenosiri' : 'Change password',
+                    showChevron: true,
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const CustomerChangePasswordScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                AzaRow(
+                  leading: const Icon(
+                    Icons.help_outline_rounded,
+                    size: 21,
+                    color: MarketplaceTheme.ink,
+                  ),
+                  title: sw ? 'Msaada' : 'Help & Support',
+                  showChevron: true,
+                  onTap: () => _showHelpSheet(context),
+                ),
+                AzaRow(
+                  leading: const Icon(
+                    Icons.verified_user_outlined,
+                    size: 21,
+                    color: MarketplaceTheme.ink,
+                  ),
+                  title: sw ? 'Faragha na Masharti' : 'Privacy & Terms',
+                  subtitle: sw
+                      ? 'Sera ya eneo, bei na risiti'
+                      : 'Location, live prices & Bolt disclosure',
+                  showChevron: true,
+                  showDivider: false,
+                  onTap: () => _showPrivacyAndTermsSheet(context),
+                ),
+
+                if (signedIn)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 14),
+                    child: AzaOutlinedActionButton(
+                      icon: Icons.logout_rounded,
+                      label: sw ? 'Ondoka kwenye akaunti' : 'Sign out',
+                      textColor: MarketplaceTheme.danger,
+                      onPressed: () async {
+                        final ok = await showAzaConfirmSheet(
+                          context,
+                          title: sw ? 'Ondoka' : 'Sign out',
+                          message: sw
+                              ? 'Ondoka kwenye akaunti yako kwenye kifaa hiki?'
+                              : 'Sign out of your Aza Market account on this device?',
+                          confirmLabel: sw ? 'Ondoka' : 'Sign out',
+                          cancelLabel: sw ? 'Ghairi' : 'Cancel',
+                        );
+                        if (ok) {
+                          await state.signOutCustomerAccount();
+                        }
+                      },
+                    ),
+                  ),
+
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Image.asset(
+                        'assets/images/app_logo.png',
+                        width: 20,
+                        height: 20,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                      const SizedBox(width: 6),
+                      const Text('Aza Market · v1.0.0', style: AzaText.caption),
+                    ],
                   ),
                 ),
-                showChevron: true,
-                showDivider: false,
-                onTap: () => _showEditProfile(context, state),
-              ),
-
-              const AzaSectionHeader(
-                title: 'SHOPPING',
-                subtleBackground: true,
-              ),
-              AzaRow(
-                leading: const Icon(
-                  Icons.location_on_outlined,
-                  size: 21,
-                  color: MarketplaceTheme.ink,
-                ),
-                title: sw ? 'Anuani za Uwasilishaji' : 'Delivery Addresses',
-                subtitle: '${addr.label} · ${addr.street}',
-                showChevron: true,
-                onTap: () => showAddressPickerSheet(context),
-              ),
-              AzaRow(
-                leading: const Icon(
-                  Icons.account_balance_wallet_outlined,
-                  size: 21,
-                  color: MarketplaceTheme.ink,
-                ),
-                title: sw ? 'Njia za Malipo' : 'Payment Methods',
-                subtitle: state.defaultPaymentMethod.label,
-                showChevron: true,
-                onTap: () => _showPaymentMethods(context, state),
-              ),
-              AzaRow(
-                leading: const Icon(
-                  Icons.favorite_border_rounded,
-                  size: 21,
-                  color: MarketplaceTheme.ink,
-                ),
-                title: sw ? 'Maduka & Bidhaa Zilizohifadhiwa' : 'Saved Shops & Items',
-                trailingText: '${state.savedCount}',
-                showChevron: true,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const FavoritesScreen(),
-                    ),
-                  );
-                },
-              ),
-              AzaRow(
-                leading: const Icon(
-                  Icons.tune_rounded,
-                  size: 21,
-                  color: MarketplaceTheme.ink,
-                ),
-                title: sw ? 'Zana za Ununuzi' : 'Shopping Tools',
-                subtitle: sw
-                    ? 'Linganisha orodha & tahadhari za bei'
-                    : 'Compare lists & price alerts',
-                trailingText: state.priceAlerts.isNotEmpty
-                    ? '${state.priceAlerts.length}'
-                    : null,
-                showChevron: true,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const ShoppingToolsScreen(),
-                    ),
-                  );
-                },
-              ),
-              AzaRow(
-                leading: const Icon(
-                  Icons.receipt_long_outlined,
-                  size: 21,
-                  color: MarketplaceTheme.ink,
-                ),
-                title: sw ? 'Historia ya Oda' : 'Order History',
-                trailingText: '${state.orders.length}',
-                showChevron: true,
-                showDivider: false,
-                onTap: onOpenOrdersTab,
-              ),
-
-              const AzaSectionHeader(
-                title: 'PREFERENCES',
-                subtleBackground: true,
-              ),
-              AzaSwitchRow(
-                leading: const Icon(
-                  Icons.language_rounded,
-                  size: 21,
-                  color: MarketplaceTheme.ink,
-                ),
-                title: 'Kiswahili',
-                subtitle: sw
-                    ? 'Lugha ya sasa: Kiswahili'
-                    : 'Switch app language to Swahili',
-                value: sw,
-                onChanged: (_) => state.toggleLanguage(),
-              ),
-              AzaRow(
-                leading: const Icon(
-                  Icons.help_outline_rounded,
-                  size: 21,
-                  color: MarketplaceTheme.ink,
-                ),
-                title: sw ? 'Msaada' : 'Help & Support',
-                showChevron: true,
-                onTap: () => _showHelpSheet(context),
-              ),
-              AzaRow(
-                leading: const Icon(
-                  Icons.verified_user_outlined,
-                  size: 21,
-                  color: MarketplaceTheme.ink,
-                ),
-                title: sw ? 'Faragha na Masharti' : 'Privacy & Terms',
-                subtitle: sw
-                    ? 'Sera ya eneo, bei na risiti'
-                    : 'Location, live prices & Bolt disclosure',
-                showChevron: true,
-                showDivider: false,
-                onTap: () => _showPrivacyAndTermsSheet(context),
-              ),
-
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 14),
-                child: AzaOutlinedActionButton(
-                  icon: state.session != null
-                      ? Icons.logout_rounded
-                      : Icons.person_outline_rounded,
-                  label:
-                      state.session != null ? 'Sign out' : 'Sign in to account',
-                  textColor: state.session != null
-                      ? MarketplaceTheme.danger
-                      : MarketplaceTheme.ink,
-                  onPressed: state.session != null
-                      ? () async {
-                          final ok = await showAzaConfirmSheet(
-                            context,
-                            title: 'Sign out',
-                            message: 'Sign out of your account on this device?',
-                            confirmLabel: 'Sign out',
-                            cancelLabel: 'Cancel',
-                          );
-                          if (ok) state.disconnectAzaPos();
-                        }
-                      : () => _showSignInSheet(context, state),
-                ),
-              ),
-
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Image.asset(
-                      'assets/images/app_logo.png',
-                      width: 20,
-                      height: 20,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                    ),
-                    const SizedBox(width: 6),
-                    const Text('Aza Market · v1.0.0', style: AzaText.caption),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

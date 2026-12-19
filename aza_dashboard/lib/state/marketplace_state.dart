@@ -37,6 +37,7 @@ class MarketplaceState extends ChangeNotifier {
   String _selectedCategory = 'All';
   bool? _backendHealthy;
   AzaPosSession? _session;
+  CustomerAccountSession? _customerSession;
   LiveStoreSnapshot? _liveSnapshot;
   PublicMarketplaceCatalog? _publicCatalog;
 
@@ -76,9 +77,24 @@ class MarketplaceState extends ChangeNotifier {
   bool get hydrated => _hydrated ?? false;
   bool get hasCompletedWelcome => _hasCompletedWelcome ?? true;
   LanguageCode get language => _language;
-  String get customerName => _session?.userName ?? _customerName;
-  String get customerPhone => _customerPhone;
+  CustomerAccountSession? get customerSession => _customerSession;
+  bool get isSignedIn =>
+      _customerSession != null && _customerSession!.token.isNotEmpty;
+  String get customerName =>
+      _customerSession?.name ?? _session?.userName ?? _customerName;
+  String get customerPhone =>
+      (_customerSession != null && _customerSession!.phone.isNotEmpty)
+          ? _formatDisplayPhone(_customerSession!.phone)
+          : _customerPhone;
   PaymentMethod get defaultPaymentMethod => _defaultPaymentMethod;
+
+  static String _formatDisplayPhone(String raw) {
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 12 && digits.startsWith('255')) {
+      return '+255 ${digits.substring(3, 6)} ${digits.substring(6, 9)} ${digits.substring(9)}';
+    }
+    return raw;
+  }
   int get savedCount => _favoriteShopIds.length + _favoriteProductIds.length;
   List<MarketplaceShop> get favoriteShops =>
       allShops.where((s) => _favoriteShopIds.contains(s.id)).toList();
@@ -160,11 +176,43 @@ class MarketplaceState extends ChangeNotifier {
             list.whereType<Map<String, dynamic>>().map(ShopReview.fromJson),
           );
       }
+      final rawAddrs = prefs.getString('aza_saved_addresses');
+      if (rawAddrs != null && rawAddrs.isNotEmpty) {
+        final list = jsonDecode(rawAddrs) as List<dynamic>;
+        final parsed = list
+            .whereType<Map<String, dynamic>>()
+            .map(SavedAddress.fromJson)
+            .where((a) => a.street.isNotEmpty || a.area.isNotEmpty)
+            .toList();
+        if (parsed.isNotEmpty) {
+          _savedAddresses
+            ..clear()
+            ..addAll(parsed);
+          if (!_savedAddresses.any((a) => a.id == _selectedAddressId)) {
+            _selectedAddressId = _savedAddresses.first.id;
+          }
+        }
+      }
+      final rawCustSession = prefs.getString('aza_customer_session');
+      if (rawCustSession != null && rawCustSession.isNotEmpty) {
+        final decoded = jsonDecode(rawCustSession);
+        if (decoded is Map<String, dynamic>) {
+          final restored = CustomerAccountSession.fromJson(decoded);
+          if (restored.token.isNotEmpty) {
+            _customerSession = restored;
+            _customerName = restored.name;
+            _customerPhone = _formatDisplayPhone(restored.phone);
+          }
+        }
+      }
     } catch (_) {
       // Fall back cleanly to defaults if storage is unavailable (e.g. unit tests)
     } finally {
       _hydrated = true;
       notifyListeners();
+    }
+    if (isSignedIn) {
+      _refreshSignedInCustomer();
     }
   }
 
@@ -193,6 +241,18 @@ class MarketplaceState extends ChangeNotifier {
         'aza_shop_reviews',
         jsonEncode(_reviews.map((r) => r.toJson()).toList()),
       );
+      await prefs.setString(
+        'aza_saved_addresses',
+        jsonEncode(_savedAddresses.map((a) => a.toJson()).toList()),
+      );
+      if (_customerSession != null) {
+        await prefs.setString(
+          'aza_customer_session',
+          jsonEncode(_customerSession!.toJson()),
+        );
+      } else {
+        await prefs.remove('aza_customer_session');
+      }
     } catch (_) {
       // Never crash UI on storage write error
     }
@@ -213,9 +273,14 @@ class MarketplaceState extends ChangeNotifier {
         _backendHealthy = true;
       } catch (_) {}
     }
+    if (isSignedIn) {
+      await _refreshSignedInCustomer();
+    }
     try {
       final catalog = await _apiClient.fetchPublicCatalog(
-        _session?.apiBaseUrl ?? AzaPosApiClient.defaultApiBaseUrl,
+        _customerSession?.apiBaseUrl ??
+            _session?.apiBaseUrl ??
+            AzaPosApiClient.defaultApiBaseUrl,
       );
       if (catalog.shops.isNotEmpty) {
         _publicCatalog = catalog;
@@ -228,16 +293,23 @@ class MarketplaceState extends ChangeNotifier {
   }
 
   void updateCustomerProfile({required String name, required String phone}) {
-    if (name.trim().isNotEmpty) _customerName = name.trim();
+    if (name.trim().isNotEmpty) {
+      _customerName = name.trim();
+      if (_customerSession != null) {
+        _customerSession = _customerSession!.copyWith(name: _customerName);
+      }
+    }
     if (phone.trim().isNotEmpty) _customerPhone = phone.trim();
     notifyListeners();
     _persistPrefs();
+    _syncCustomerProfileToCloud();
   }
 
   void setDefaultPaymentMethod(PaymentMethod method) {
     _defaultPaymentMethod = method;
     notifyListeners();
     _persistPrefs();
+    _syncCustomerProfileToCloud();
   }
 
   void reorder(MarketplaceOrder order) {
@@ -261,6 +333,7 @@ class MarketplaceState extends ChangeNotifier {
     }
     notifyListeners();
     _persistPrefs();
+    _syncCustomerProfileToCloud();
   }
 
   void toggleProductFavorite(String productId) {
@@ -269,6 +342,7 @@ class MarketplaceState extends ChangeNotifier {
     }
     notifyListeners();
     _persistPrefs();
+    _syncCustomerProfileToCloud();
   }
   bool get isSwahili => _language == LanguageCode.sw;
   String get selectedArea => _selectedArea;
@@ -472,6 +546,7 @@ class MarketplaceState extends ChangeNotifier {
     _selectedArea = area;
     notifyListeners();
     _persistPrefs();
+    _syncCustomerProfileToCloud();
   }
 
   void setSearchQuery(String query) {
@@ -714,6 +789,205 @@ class MarketplaceState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---- Real Customer Account Authentication & Cloud Sync ----
+
+  void _applyRemoteCustomerAccount(CustomerRemoteAccount remote) {
+    _customerSession = remote.session;
+    _customerName = remote.session.name;
+    _customerPhone = _formatDisplayPhone(remote.session.phone);
+    _defaultPaymentMethod = remote.defaultPaymentMethod;
+    _backendHealthy = true;
+
+    if (remote.addresses.isNotEmpty) {
+      final existingIds = remote.addresses.map((a) => a.id).toSet();
+      final merged = <SavedAddress>[
+        ...remote.addresses,
+        for (final local in _savedAddresses)
+          if (!existingIds.contains(local.id)) local,
+      ];
+      _savedAddresses
+        ..clear()
+        ..addAll(merged);
+      _selectedAddressId = _savedAddresses.first.id;
+      _selectedArea = _savedAddresses.first.area;
+    }
+
+    if (remote.favoriteShopIds.isNotEmpty) {
+      _favoriteShopIds.addAll(remote.favoriteShopIds);
+    }
+    if (remote.favoriteProductIds.isNotEmpty) {
+      _favoriteProductIds.addAll(remote.favoriteProductIds);
+    }
+  }
+
+  void _mergeRemoteOrders(List<MarketplaceOrder> remoteOrders) {
+    if (remoteOrders.isEmpty) return;
+    final byId = <String, MarketplaceOrder>{
+      for (final o in _orders) o.id: o,
+    };
+    for (final ro in remoteOrders) {
+      final local = byId[ro.id];
+      if (local == null) {
+        byId[ro.id] = ro;
+      } else {
+        byId[ro.id] = local.copyWith(stage: ro.stage);
+      }
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    _orders
+      ..clear()
+      ..addAll(merged);
+  }
+
+  Future<void> _refreshSignedInCustomer() async {
+    final active = _customerSession;
+    if (active == null || active.token.isEmpty) return;
+    try {
+      final remote = await _apiClient.fetchCustomerMe(active);
+      _applyRemoteCustomerAccount(remote);
+      final remoteOrders = await _apiClient.fetchCustomerOrders(remote.session);
+      _mergeRemoteOrders(remoteOrders);
+      _persistPrefs();
+      notifyListeners();
+    } on AzaApiException catch (e) {
+      if (e.statusCode == 401) {
+        _customerSession = null;
+        _persistPrefs();
+        notifyListeners();
+      }
+    } catch (_) {
+      // Keep cached customer session while offline
+    }
+  }
+
+  void _syncCustomerProfileToCloud() {
+    final active = _customerSession;
+    if (active == null || active.token.isEmpty) return;
+    _apiClient
+        .updateCustomerProfileRemote(
+          active,
+          name: _customerName,
+          defaultPaymentMethod: _defaultPaymentMethod,
+          addresses: _savedAddresses,
+          favoriteShopIds: _favoriteShopIds.toList(),
+          favoriteProductIds: _favoriteProductIds.toList(),
+        )
+        .catchError((_) => CustomerRemoteAccount(
+              session: active,
+              defaultPaymentMethod: _defaultPaymentMethod,
+              addresses: _savedAddresses,
+              favoriteShopIds: _favoriteShopIds.toList(),
+              favoriteProductIds: _favoriteProductIds.toList(),
+            ));
+  }
+
+  Future<void> registerCustomerAccount({
+    required String name,
+    required String phone,
+    required String password,
+    String baseUrl = AzaPosApiClient.defaultApiBaseUrl,
+  }) async {
+    final remote = await _apiClient.registerCustomer(
+      name: name,
+      phone: phone,
+      password: password,
+      baseUrl: baseUrl,
+      defaultPaymentMethod: _defaultPaymentMethod,
+      addresses: _savedAddresses,
+      favoriteShopIds: _favoriteShopIds.toList(),
+      favoriteProductIds: _favoriteProductIds.toList(),
+    );
+    _applyRemoteCustomerAccount(remote);
+    _persistPrefs();
+    notifyListeners();
+    _apiClient
+        .fetchCustomerOrders(remote.session)
+        .then((orders) {
+          _mergeRemoteOrders(orders);
+          notifyListeners();
+        })
+        .catchError((_) {});
+  }
+
+  Future<void> signInCustomerAccount({
+    required String phone,
+    required String password,
+    String baseUrl = AzaPosApiClient.defaultApiBaseUrl,
+  }) async {
+    final remote = await _apiClient.loginCustomer(
+      phone: phone,
+      password: password,
+      baseUrl: baseUrl,
+    );
+    _applyRemoteCustomerAccount(remote);
+    _persistPrefs();
+    notifyListeners();
+    try {
+      final orders = await _apiClient.fetchCustomerOrders(remote.session);
+      _mergeRemoteOrders(orders);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> signOutCustomerAccount() async {
+    final prev = _customerSession;
+    _customerSession = null;
+    _session = null;
+    _liveSnapshot = null;
+    _persistPrefs();
+    notifyListeners();
+    if (prev != null && prev.token.isNotEmpty) {
+      _apiClient.logoutCustomer(prev).catchError((_) {});
+    }
+  }
+
+  Future<void> changeCustomerPassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final active = _customerSession;
+    if (active == null) {
+      throw AzaApiException('Sign in to change your password.', 401);
+    }
+    await _apiClient.changeCustomerPassword(
+      active,
+      currentPassword: currentPassword,
+      newPassword: newPassword,
+    );
+  }
+
+  Future<void> sendCustomerPasswordResetOtp(String phone) async {
+    await _apiClient.sendCustomerResetOtp(
+      phone: phone,
+      baseUrl: _customerSession?.apiBaseUrl ?? AzaPosApiClient.defaultApiBaseUrl,
+    );
+  }
+
+  Future<String> verifyCustomerPasswordResetOtp(
+    String phone,
+    String code,
+  ) async {
+    return _apiClient.verifyCustomerResetOtp(
+      phone: phone,
+      code: code,
+      baseUrl: _customerSession?.apiBaseUrl ?? AzaPosApiClient.defaultApiBaseUrl,
+    );
+  }
+
+  Future<void> resetCustomerPassword({
+    required String phone,
+    required String resetToken,
+    required String newPassword,
+  }) async {
+    await _apiClient.resetCustomerPassword(
+      phone: phone,
+      resetToken: resetToken,
+      newPassword: newPassword,
+      baseUrl: _customerSession?.apiBaseUrl ?? AzaPosApiClient.defaultApiBaseUrl,
+    );
+  }
+
   Future<MarketplaceOrder> submitOrder({
     required FulfilmentType fulfilment,
     required PaymentMethod paymentMethod,
@@ -777,7 +1051,13 @@ class MarketplaceState extends ChangeNotifier {
     notifyListeners();
     if (!syncedToPos) {
       _apiClient
-          .submitMarketplaceOrder(order: order, customerName: customerName)
+          .submitMarketplaceOrder(
+            order: order,
+            customerName: customerName,
+            customerToken: _customerSession?.token,
+            baseUrl: _customerSession?.apiBaseUrl ??
+                AzaPosApiClient.defaultApiBaseUrl,
+          )
           .catchError((_) {});
     }
     return order;
@@ -815,7 +1095,13 @@ class MarketplaceState extends ChangeNotifier {
     notifyListeners();
     _persistPrefs();
     _apiClient
-        .createPriceAlert(phone: customerPhone, alert: alert)
+        .createPriceAlert(
+          phone: customerPhone,
+          alert: alert,
+          customerToken: _customerSession?.token,
+          baseUrl: _customerSession?.apiBaseUrl ??
+              AzaPosApiClient.defaultApiBaseUrl,
+        )
         .catchError((_) {});
   }
 
@@ -853,7 +1139,14 @@ class MarketplaceState extends ChangeNotifier {
     _reviews.insert(0, review);
     notifyListeners();
     _persistPrefs();
-    _apiClient.submitReview(review: review).catchError((_) {});
+    _apiClient
+        .submitReview(
+          review: review,
+          customerToken: _customerSession?.token,
+          baseUrl: _customerSession?.apiBaseUrl ??
+              AzaPosApiClient.defaultApiBaseUrl,
+        )
+        .catchError((_) {});
   }
 
   void setLiveGpsLocation({

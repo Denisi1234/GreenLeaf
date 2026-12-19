@@ -74,7 +74,7 @@ class _StoresScreenState extends State<StoresScreen> {
     final activeAddr = state.activeAddress;
 
     return ColoredBox(
-      color: MarketplaceTheme.homeCanvas,
+      color: MarketplaceTheme.surface,
       child: Column(
         children: [
           Container(
@@ -246,10 +246,10 @@ class _StoresScreenState extends State<StoresScreen> {
                           },
                           child: ListView.separated(
                             physics: const AlwaysScrollableScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
                             itemCount: shops.length,
                             separatorBuilder: (_, _) =>
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 18),
                             itemBuilder: (context, index) {
                               final shop = shops[index];
                               return AndroidShopListCard(

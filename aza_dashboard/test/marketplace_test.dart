@@ -1,13 +1,20 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:aza_dashboard/data/marketplace_seed.dart';
 import 'package:aza_dashboard/main.dart';
 import 'package:aza_dashboard/models/marketplace_models.dart';
 import 'package:aza_dashboard/screens/order_receipt_screen.dart';
+import 'package:aza_dashboard/services/aza_pos_api_client.dart';
 import 'package:aza_dashboard/services/receipt_pdf_service.dart';
 import 'package:aza_dashboard/state/marketplace_state.dart';
+import 'package:aza_dashboard/widgets/aza_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('Whole-basket comparison ranks complete shops and computes split total', () {
@@ -305,23 +312,233 @@ void main() {
     await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
     await tester.pumpAndSettle();
 
-    // 2. Orders list -> OrderDetailScreen
-    await tester.tap(find.text('Orders'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Track & receipt'), findsNothing); // part of compound line
-    await tester.tap(find.textContaining('Track & receipt').first);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('STATUS'), findsOneWidget);
-    expect(find.text('Reorder items'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
-    await tester.pump(const Duration(milliseconds: 300));
-
-    // 3. Account -> ShoppingToolsScreen
+    // 2. Account -> ShoppingToolsScreen
     await tester.tap(find.text('Account'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Shopping Tools'));
     await tester.pumpAndSettle();
     expect(find.text('Shopping List Comparator'), findsOneWidget);
     expect(find.textContaining('PRICE ALERTS'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
+    await tester.pumpAndSettle();
+
+    // 3. Orders list -> OrderDetailScreen
+    await tester.tap(find.text('Orders'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final orderCardFooter = find.textContaining('Track & receipt').first;
+    await tester.ensureVisible(orderCardFooter);
+    await tester.pump();
+    await tester.tap(orderCardFooter);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('STATUS'), findsOneWidget);
+    expect(find.text('Reorder items'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Real Create Account, Sign In, remote order sync, and Sign Out work end-to-end',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final hitPaths = <String>[];
+    final mockHttp = MockClient((http.Request req) async {
+      hitPaths.add('${req.method} ${req.url.path}');
+      if (req.url.path.endsWith('/marketplace/auth/register')) {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode(<String, dynamic>{
+            'data': <String, dynamic>{
+              'token': 'tok-reg-1234567890',
+              'expires_at': 1999999999,
+              'customer': <String, dynamic>{
+                'id': 'cust-001',
+                'name': body['name'],
+                'phone': '255765112233',
+                'default_payment_method': 'mpesa',
+                'addresses': body['addresses'] ?? const [],
+                'favorites': body['favorites'] ??
+                    <String, dynamic>{'shops': [], 'products': []},
+              },
+            },
+          }),
+          200,
+        );
+      }
+      if (req.url.path.endsWith('/marketplace/auth/login')) {
+        return http.Response(
+          jsonEncode(<String, dynamic>{
+            'data': <String, dynamic>{
+              'token': 'tok-login-9876543210',
+              'expires_at': 1999999999,
+              'customer': <String, dynamic>{
+                'id': 'cust-001',
+                'name': 'Baraka Nyerere',
+                'phone': '255765112233',
+                'default_payment_method': 'card',
+                'addresses': const [],
+                'favorites': <String, dynamic>{
+                  'shops': ['shop-mwenge-mart'],
+                  'products': ['prod-korie-1l'],
+                },
+              },
+            },
+          }),
+          200,
+        );
+      }
+      if (req.url.path.endsWith('/marketplace/customer/orders')) {
+        return http.Response(
+          jsonEncode(<String, dynamic>{
+            'data': <String, dynamic>{
+              'orders': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 'MKT-CLOUD-77',
+                  'store_id': 'shop-mwenge-mart',
+                  'store_name': 'GreenLeaf Mini Mart',
+                  'customer_phone': '255765112233',
+                  'customer_name': 'Baraka Nyerere',
+                  'fulfilment': 'pickup',
+                  'payment_method': 'Card',
+                  'status': 'confirmed',
+                  'subtotal_tzs': 4500,
+                  'delivery_fee_tzs': 0,
+                  'total_tzs': 4500,
+                  'items': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'code': 'KORE-1L',
+                      'name': 'Refined Cooking Oil',
+                      'qty': 1,
+                      'price_tzs': 4500,
+                    },
+                  ],
+                  'created_at': '2026-12-18T10:00:00Z',
+                },
+              ],
+            },
+          }),
+          200,
+        );
+      }
+      if (req.url.path.endsWith('/marketplace/auth/logout')) {
+        return http.Response(
+          jsonEncode(<String, dynamic>{
+            'data': <String, dynamic>{'logged_out': true},
+          }),
+          200,
+        );
+      }
+      return http.Response(
+        jsonEncode(<String, dynamic>{'data': const <String, dynamic>{}}),
+        200,
+      );
+    });
+
+    final state = MarketplaceState(
+      apiClient: AzaPosApiClient(httpClient: mockHttp),
+    );
+    await tester.pumpWidget(AzaMarketApp(state: state));
+    await tester.pumpAndSettle();
+
+    // Open Account tab -> tap Create account
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    expect(state.isSignedIn, isFalse);
+    expect(find.text('Sign in or create an account'), findsOneWidget);
+
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('auth-name')),
+      'Baraka Nyerere',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('auth-phone')),
+      '0765 112 233',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('auth-password')),
+      'BarakaStrong#2026',
+    );
+    await tester.pumpAndSettle();
+
+    // Verify live password strength meter shows Strong
+    expect(find.text('Strong'), findsOneWidget);
+
+    final createBtn =
+        find.widgetWithText(AzaPrimaryPillButton, 'Create account');
+    await tester.ensureVisible(createBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(createBtn);
+    await tester.pumpAndSettle();
+
+    expect(state.isSignedIn, isTrue);
+    expect(state.customerName, 'Baraka Nyerere');
+    expect(find.text('Baraka Nyerere'), findsOneWidget);
+    expect(find.text('+255 765 112 233'), findsOneWidget);
+
+    final changePwRow = find.text('Change password');
+    await tester.scrollUntilVisible(
+      changePwRow,
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(changePwRow, findsOneWidget);
+
+    // Sign out -> confirm sheet -> returns to guest state & revokes token
+    final signOutBtn = find.text('Sign out');
+    await tester.scrollUntilVisible(
+      signOutBtn,
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(signOutBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign out').last);
+    await tester.pumpAndSettle();
+
+    expect(state.isSignedIn, isFalse);
+
+    // Sign back in via POST /marketplace/auth/login & verify remote order syncs
+    final signInCta = find.text('Sign in');
+    await tester.scrollUntilVisible(
+      signInCta,
+      -300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(signInCta);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('auth-phone')),
+      '0765112233',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('auth-password')),
+      'BarakaStrong#2026',
+    );
+    final signInSubmit = find.widgetWithText(AzaPrimaryPillButton, 'Sign in');
+    await tester.ensureVisible(signInSubmit);
+    await tester.pumpAndSettle();
+    await tester.tap(signInSubmit);
+    await tester.pumpAndSettle();
+
+    expect(state.isSignedIn, isTrue);
+    expect(state.defaultPaymentMethod, PaymentMethod.card);
+    expect(state.orders.any((o) => o.id == 'MKT-CLOUD-77'), isTrue);
+    expect(
+      hitPaths.any((p) => p.contains('/marketplace/auth/register')),
+      isTrue,
+    );
+    expect(
+      hitPaths.any((p) => p.contains('/marketplace/auth/login')),
+      isTrue,
+    );
+    expect(
+      hitPaths.any((p) => p.contains('/marketplace/auth/logout')),
+      isTrue,
+    );
   });
 }

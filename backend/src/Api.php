@@ -28,7 +28,7 @@ final class Api
         $this->resources = new ResourceRepository($db);
         $this->auth = new AuthService($db, $config, $this->resources, $this->sms);
         $this->orders = new OrderService($db, $this->resources, $this->auth);
-        $this->marketplace = new MarketplaceService($db, $this->notifications);
+        $this->marketplace = new MarketplaceService($db, $this->notifications, $this->sms, $config);
     }
 
     public function dispatch(
@@ -70,8 +70,44 @@ final class Api
             return $this->auth->resetPasswordWithOtp($body);
         }
 
-        // Public consumer Marketplace discovery, orders, reviews & price alerts
+        // Consumer Marketplace authentication, customer account sync, discovery, orders, reviews & price alerts
         if (($parts[0] ?? '') === 'marketplace') {
+            if ($method === 'POST' && $parts === ['marketplace', 'auth', 'register']) {
+                $this->auth->throttle('mkt_register:' . $ip, 12, 900);
+                return $this->marketplace->registerCustomer($body);
+            }
+            if ($method === 'POST' && $parts === ['marketplace', 'auth', 'login']) {
+                $this->auth->throttle('mkt_login:' . $ip, 20, 900);
+                return $this->marketplace->loginCustomer($body);
+            }
+            if ($method === 'GET' && $parts === ['marketplace', 'auth', 'me']) {
+                return $this->marketplace->customerMe($token);
+            }
+            if ($method === 'POST' && $parts === ['marketplace', 'auth', 'logout']) {
+                return $this->marketplace->logoutCustomer($token);
+            }
+            if ($method === 'POST' && $parts === ['marketplace', 'auth', 'otp', 'send']) {
+                $this->auth->throttle('mkt_otp_send:' . $ip, 5, 900);
+                return $this->marketplace->sendCustomerOtp($body);
+            }
+            if ($method === 'POST' && $parts === ['marketplace', 'auth', 'otp', 'verify']) {
+                $this->auth->throttle('mkt_otp_verify:' . $ip, 10, 900);
+                return $this->marketplace->verifyCustomerOtp($body);
+            }
+            if ($method === 'POST' && $parts === ['marketplace', 'auth', 'reset-password']) {
+                $this->auth->throttle('mkt_reset:' . $ip, 10, 900);
+                return $this->marketplace->resetCustomerPassword($body);
+            }
+            if ($method === 'PUT' && $parts === ['marketplace', 'customer', 'profile']) {
+                return $this->marketplace->updateCustomerProfile($token, $body);
+            }
+            if ($method === 'POST' && $parts === ['marketplace', 'customer', 'change-password']) {
+                $this->auth->throttle('mkt_chpass:' . $ip, 10, 900);
+                return $this->marketplace->changeCustomerPassword($token, $body);
+            }
+            if ($method === 'GET' && $parts === ['marketplace', 'customer', 'orders']) {
+                return $this->marketplace->listCustomerOrders($token);
+            }
             if ($method === 'GET' && $parts === ['marketplace', 'shops']) {
                 return $this->marketplace->listShops();
             }
@@ -81,7 +117,7 @@ final class Api
             }
             if ($method === 'POST' && $parts === ['marketplace', 'orders']) {
                 $this->auth->throttle('mkt_order:' . $ip, 20, 900);
-                return $this->marketplace->createOrder($body);
+                return $this->marketplace->createOrder($body, $token);
             }
             if ($method === 'GET' && $parts === ['marketplace', 'reviews']) {
                 $sid = isset($body['store_id']) ? (string) $body['store_id'] : null;
@@ -89,11 +125,11 @@ final class Api
             }
             if ($method === 'POST' && $parts === ['marketplace', 'reviews']) {
                 $this->auth->throttle('mkt_review:' . $ip, 20, 900);
-                return $this->marketplace->createReview($body);
+                return $this->marketplace->createReview($body, $token);
             }
             if ($method === 'POST' && $parts === ['marketplace', 'alerts']) {
                 $this->auth->throttle('mkt_alert:' . $ip, 30, 900);
-                return $this->marketplace->createPriceAlert($body);
+                return $this->marketplace->createPriceAlert($body, $token);
             }
         }
 

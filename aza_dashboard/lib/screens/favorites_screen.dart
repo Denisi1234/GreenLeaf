@@ -77,6 +77,7 @@ class FavoritesScreen extends StatelessWidget {
                             minHeight: 70,
                             leading: ShopPhoto(
                               shopId: shop.id,
+                              imageUrl: shop.imageUrl,
                               width: 48,
                               height: 48,
                               radius: AzaRadius.md,
@@ -128,6 +129,7 @@ class FavoritesScreen extends StatelessWidget {
                               child: ProductPhoto(
                                 skuKey: product.skuKey,
                                 category: product.category,
+                                imageUrl: product.imageUrl,
                                 radius: AzaRadius.sm,
                               ),
                             ),

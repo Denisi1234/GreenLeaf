@@ -195,7 +195,7 @@ class _MarketplaceShellState extends State<_MarketplaceShell> {
         }
       },
       child: Scaffold(
-        backgroundColor: MarketplaceTheme.homeCanvas,
+        backgroundColor: MarketplaceTheme.surface,
         body: IndexedStack(
           index: _tabIndex,
           children: List<Widget>.generate(pages.length, (i) {

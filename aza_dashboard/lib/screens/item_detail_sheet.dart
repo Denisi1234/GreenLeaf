@@ -147,6 +147,7 @@ class _ItemDetailSheetState extends State<_ItemDetailSheet> {
                             child: ProductPhoto(
                               skuKey: product.skuKey,
                               category: product.category,
+                              imageUrl: product.imageUrl,
                               radius: AzaRadius.lg,
                               fit: BoxFit.contain,
                             ),
@@ -253,6 +254,24 @@ class _ItemDetailSheetState extends State<_ItemDetailSheet> {
                           ),
                           child: Row(
                             children: [
+                              Container(
+                                width: 36,
+                                height: 36,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: MarketplaceTheme.toneFor(shop.name),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  MarketplaceTheme.monogramFor(shop.name),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -272,13 +291,25 @@ class _ItemDetailSheetState extends State<_ItemDetailSheet> {
                                         ),
                                         if (isLowest) ...[
                                           const SizedBox(width: 6),
-                                          Text(
-                                            'Lowest',
-                                            style: AzaText.caption.copyWith(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
                                               color:
-                                                  MarketplaceTheme.positiveFg,
+                                                  MarketplaceTheme.positiveBg,
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              'Best price',
+                                              style: AzaText.caption.copyWith(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                                color:
+                                                    MarketplaceTheme.positiveFg,
+                                              ),
                                             ),
                                           ),
                                         ],
@@ -286,7 +317,7 @@ class _ItemDetailSheetState extends State<_ItemDetailSheet> {
                                     ),
                                     const SizedBox(height: 1),
                                     Text(
-                                      '${shop.distanceKm.toStringAsFixed(1)} km · ${listing.stockCount.round()} in stock · Updated $updatedLabel',
+                                      '${shop.distanceKm.toStringAsFixed(1)} km · ${listing.stockCount.round()} in stock · $updatedLabel',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: AzaText.caption,

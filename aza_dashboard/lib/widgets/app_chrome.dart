@@ -18,10 +18,10 @@ class BottomNavItem {
   final int badgeCount;
 }
 
-/// Native Android Material 3 consumer bottom navigation bar:
-/// - Clean `#FFFFFF` surface with gentle upward shadow and subtle top hairline
-/// - Signature Material 3 active capsule pill (`56x30`) behind the selected icon
-/// - Filled active icon + bold `AzaRoboto` label + live tabular count badge
+/// Real production marketplace bottom tab bar (Wolt / Instacart / Uber Eats):
+/// - Pure `#FFFFFF` surface with a crisp `1px` top hairline (no muddy shadow or heavy pill)
+/// - Crisp `23px` filled/outlined icon transition + `11px` tight label
+/// - High-contrast `#111827` active state and `#9CA3AF` inactive state
 class AppBottomNav extends StatelessWidget {
   const AppBottomNav({
     super.key,
@@ -42,25 +42,15 @@ class AppBottomNav extends StatelessWidget {
         border: Border(
           top: BorderSide(color: MarketplaceTheme.hairline, width: 1),
         ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: Color(0x0A0F172A),
-            blurRadius: 16,
-            offset: Offset(0, -3),
-          ),
-        ],
       ),
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 66,
+          height: 60,
           child: Row(
             children: List<Widget>.generate(items.length, (idx) {
               final item = items[idx];
               final selected = idx == currentIndex;
-              final fgColor = selected
-                  ? MarketplaceTheme.ink
-                  : MarketplaceTheme.inkTertiary;
 
               return Expanded(
                 child: Tooltip(
@@ -82,100 +72,77 @@ class AppBottomNav extends StatelessWidget {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            // Native Android Material 3 pill indicator
-                            AnimatedContainer(
-                              duration: AzaMotion.medium,
-                              curve: AzaMotion.curve,
-                              width: selected ? 54 : 34,
-                              height: 30,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? MarketplaceTheme.positiveBg
-                                    : Colors.transparent,
-                                borderRadius:
-                                    BorderRadius.circular(AzaRadius.pill),
-                              ),
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    AnimatedScale(
-                                      scale: selected ? 1.06 : 1.0,
-                                      duration: AzaMotion.medium,
-                                      curve: AzaMotion.curve,
-                                      child: Icon(
-                                        selected ? item.activeIcon : item.icon,
-                                        size: 22,
-                                        color: selected
-                                            ? MarketplaceTheme.positiveFg
-                                            : fgColor,
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Icon(
+                                  selected ? item.activeIcon : item.icon,
+                                  size: 23,
+                                  color: selected
+                                      ? MarketplaceTheme.ink
+                                      : MarketplaceTheme.inkTertiary,
+                                ),
+                                if (item.badgeCount > 0)
+                                  Positioned(
+                                    top: -5,
+                                    right: -10,
+                                    child: AnimatedSwitcher(
+                                      duration: AzaMotion.fast,
+                                      transitionBuilder: (child, anim) =>
+                                          ScaleTransition(
+                                        scale: anim,
+                                        child: child,
                                       ),
-                                    ),
-                                    if (item.badgeCount > 0)
-                                      Positioned(
-                                        top: -5,
-                                        right: -10,
-                                        child: AnimatedSwitcher(
-                                          duration: AzaMotion.fast,
-                                          transitionBuilder: (child, anim) =>
-                                              ScaleTransition(
-                                            scale: anim,
-                                            child: child,
+                                      child: Container(
+                                        key: ValueKey<int>(item.badgeCount),
+                                        constraints: const BoxConstraints(
+                                          minWidth: 16,
+                                          minHeight: 16,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: MarketplaceTheme.positiveFg,
+                                          border: Border.all(
+                                            color: MarketplaceTheme.surface,
+                                            width: 1.5,
                                           ),
-                                          child: Container(
-                                            key: ValueKey<int>(item.badgeCount),
-                                            constraints: const BoxConstraints(
-                                              minWidth: 17,
-                                              minHeight: 17,
-                                            ),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 4,
-                                              vertical: 1,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: MarketplaceTheme.primary,
-                                              border: Border.all(
-                                                color: MarketplaceTheme.surface,
-                                                width: 1.5,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(99),
-                                            ),
-                                            alignment: Alignment.center,
-                                            child: Text(
-                                              item.badgeCount > 99
-                                                  ? '99+'
-                                                  : '${item.badgeCount}',
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 9.5,
-                                                fontWeight: FontWeight.w700,
-                                                height: 1.1,
-                                                fontFeatures: AzaText.tabular,
-                                              ),
-                                            ),
+                                          borderRadius:
+                                              BorderRadius.circular(99),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          item.badgeCount > 99
+                                              ? '99+'
+                                              : '${item.badgeCount}',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w700,
+                                            height: 1.1,
+                                            fontFeatures: AzaText.tabular,
                                           ),
                                         ),
                                       ),
-                                  ],
-                                ),
+                                    ),
+                                  ),
+                              ],
                             ),
                             const SizedBox(height: 3),
-                            AnimatedDefaultTextStyle(
-                              duration: AzaMotion.fast,
+                            Text(
+                              item.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: AzaText.navLabel.copyWith(
                                 color: selected
                                     ? MarketplaceTheme.ink
-                                    : MarketplaceTheme.subInk,
+                                    : MarketplaceTheme.inkTertiary,
                                 fontSize: 11,
                                 fontWeight: selected
                                     ? FontWeight.w700
                                     : FontWeight.w500,
-                              ),
-                              child: Text(
-                                item.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ],

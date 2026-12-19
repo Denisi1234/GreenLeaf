@@ -296,4 +296,98 @@ $db->execute(
 );
 rejected(429, fn () => callApi('POST', 'auth/otp/send', ['phone' => $cooldownPhone, 'purpose' => 'register']));
 
+// ---- Consumer Marketplace Real Account & Auth Integration Checks ----
+$storesBeforeCustomerReg = count($db->rows('SELECT id FROM stores'));
+rejected(422, fn () => callApi('POST', 'marketplace/auth/register', [
+    'name' => 'Amina Hassan', 'phone' => '0765112233', 'password' => '12345',
+]));
+$custReg = callApi('POST', 'marketplace/auth/register', [
+    'name' => 'Amina Hassan',
+    'phone' => '0765112233',
+    'password' => 'AminaStrong#2026',
+    'default_payment_method' => 'mpesa',
+    'addresses' => [[
+        'id' => 'addr-1', 'label' => 'Home', 'area' => 'Mikocheni', 'street' => 'Mwai Kibaki Rd 18',
+        'latitude' => -6.7748, 'longitude' => 39.2485,
+    ]],
+    'favorites' => ['shops' => ['shop-mwenge-mart'], 'products' => ['prod-korie-1l']],
+])['data'];
+$custToken = $custReg['token'];
+check($custToken !== '' && strlen($custToken) >= 64, 'Customer register must return a 64-char token.');
+check($custReg['customer']['phone'] === '255765112233', 'Customer phone must normalize to 255XXXXXXXXX.');
+check(count($db->rows('SELECT id FROM stores')) === $storesBeforeCustomerReg, 'Customer registration must NEVER create a merchant store row.');
+check($db->rows('SELECT token_hash FROM marketplace_customer_tokens')[0]['token_hash'] !== $custToken, 'Customer tokens must be SHA-256 hashed at rest.');
+
+// Duplicate registration rejected with 409
+rejected(409, fn () => callApi('POST', 'marketplace/auth/register', [
+    'name' => 'Amina Duplicate', 'phone' => '+255 765 112 233', 'password' => 'AnotherPass#123',
+]));
+
+// Wrong password rejected with 401; valid login issues token & returns synced profile
+rejected(401, fn () => callApi('POST', 'marketplace/auth/login', [
+    'phone' => '0765112233', 'password' => 'WrongPassword!',
+]));
+$custLogin = callApi('POST', 'marketplace/auth/login', [
+    'phone' => '+255765112233', 'password' => 'AminaStrong#2026',
+])['data'];
+check($custLogin['customer']['name'] === 'Amina Hassan', 'Customer login must return saved name.');
+check(count($custLogin['customer']['addresses']) === 1, 'Customer login must return synced addresses.');
+
+// GET /marketplace/auth/me & PUT /marketplace/customer/profile
+$me = callApi('GET', 'marketplace/auth/me', [], $custToken)['data']['customer'];
+check($me['id'] === $custReg['customer']['id'], 'Customer /auth/me must resolve current customer.');
+$updatedCust = callApi('PUT', 'marketplace/customer/profile', [
+    'name' => 'Amina H. Mwakasege',
+    'default_payment_method' => 'card',
+    'favorites' => ['shops' => ['shop-1', 'shop-2'], 'products' => ['prod-korie-1l']],
+], $custToken)['data']['customer'];
+check($updatedCust['name'] === 'Amina H. Mwakasege' && $updatedCust['default_payment_method'] === 'card', 'Profile update must persist.');
+
+// Place marketplace order & fetch via GET /marketplace/customer/orders
+$firstStoreId = (string) $db->rows('SELECT id FROM stores LIMIT 1')[0]['id'];
+$placedOrder = callApi('POST', 'marketplace/orders', [
+    'id' => 'MKT-CUST-901',
+    'store_id' => $firstStoreId,
+    'customer_phone' => '0765112233',
+    'fulfilment' => 'delivery',
+    'payment_method' => 'M-Pesa',
+    'delivery_address' => 'Mwai Kibaki Rd 18, Mikocheni',
+    'subtotal_tzs' => 9000,
+    'delivery_fee_tzs' => 2500,
+    'total_tzs' => 11500,
+    'items' => [['code' => 'P1', 'name' => 'Water', 'qty' => 2, 'price_tzs' => 4500]],
+], $custToken)['data'];
+check($placedOrder['id'] === 'MKT-CUST-901', 'Customer order creation must succeed.');
+$custOrders = callApi('GET', 'marketplace/customer/orders', [], $custToken)['data']['orders'];
+check(count($custOrders) === 1 && $custOrders[0]['id'] === 'MKT-CUST-901', 'Customer order history must include placed order.');
+
+// Change password + OTP reset password + Logout revokes token
+rejected(401, fn () => callApi('POST', 'marketplace/customer/change-password', [
+    'current_password' => 'bad', 'new_password' => 'NewCustomerPass#9',
+], $custToken));
+callApi('POST', 'marketplace/customer/change-password', [
+    'current_password' => 'AminaStrong#2026', 'new_password' => 'NewCustomerPass#9',
+], $custToken);
+$reLogin = callApi('POST', 'marketplace/auth/login', [
+    'phone' => '0765112233', 'password' => 'NewCustomerPass#9',
+])['data'];
+check($reLogin['token'] !== '', 'Customer must log in with changed password.');
+
+$mktResetTok = bin2hex(random_bytes(16));
+$db->execute('DELETE FROM otp_verifications WHERE phone = ?', ['255765112233']);
+$db->execute(
+    'INSERT INTO otp_verifications (phone, code_hash, attempts, expires_at, created_at) VALUES (?, ?, 0, ?, ?)',
+    ['255765112233', hash('sha256', 'mkt-verified:' . $mktResetTok), time() + 600, gmdate('c')]
+);
+callApi('POST', 'marketplace/auth/reset-password', [
+    'phone' => '0765112233', 'reset_token' => $mktResetTok, 'new_password' => 'ResetPass#2026',
+]);
+$afterMktReset = callApi('POST', 'marketplace/auth/login', [
+    'phone' => '0765112233', 'password' => 'ResetPass#2026',
+])['data'];
+check($afterMktReset['token'] !== '', 'Customer must log in after OTP password reset.');
+
+callApi('POST', 'marketplace/auth/logout', [], $custToken);
+rejected(401, fn () => callApi('GET', 'marketplace/auth/me', [], $custToken));
+
 echo "$passed API checks passed.\n";

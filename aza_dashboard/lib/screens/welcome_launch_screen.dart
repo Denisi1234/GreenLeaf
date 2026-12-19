@@ -6,6 +6,7 @@ import '../services/location_service.dart';
 import '../state/marketplace_state.dart';
 import '../theme/marketplace_theme.dart';
 import '../widgets/aza_ui.dart';
+import 'customer_auth_screen.dart';
 
 /// Clean first-launch welcome screen matching Aza POS's calm monochrome launch:
 /// Brand header + language toggle, full-bleed photo, crisp headline, and a
@@ -97,6 +98,33 @@ class _WelcomeLaunchScreenState extends State<WelcomeLaunchScreen> {
             label: sw ? 'Baadaye' : 'Not now',
             onPressed:
                 _locating ? null : () => _continueWithoutLocation(state),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton(
+              onPressed: _locating
+                  ? null
+                  : () async {
+                      HapticFeedback.selectionClick();
+                      final signedIn = await openCustomerAuthScreen(
+                        context,
+                        initialMode: CustomerAuthMode.signIn,
+                      );
+                      if (signedIn && mounted) {
+                        state.completeWelcome();
+                        widget.onContinue();
+                      }
+                    },
+              child: Text(
+                sw
+                    ? 'Una akaunti? Ingia au fungua akaunti'
+                    : 'Sign in or create account',
+                style: AzaText.label.copyWith(
+                  fontSize: 13,
+                  color: MarketplaceTheme.inkSecondary,
+                ),
+              ),
+            ),
           ),
         ],
       ),

@@ -7,6 +7,7 @@ import '../state/marketplace_state.dart';
 import '../theme/marketplace_theme.dart';
 import '../widgets/address_picker_sheet.dart';
 import '../widgets/aza_ui.dart';
+import 'customer_auth_screen.dart';
 import 'order_receipt_screen.dart';
 
 /// Dedicated Stage-2 Checkout screen separated from Basket Review so each step
@@ -383,6 +384,33 @@ class _CheckoutConfirmScreenState extends State<CheckoutConfirmScreen> {
                   showChevron: true,
                   onTap: () => _showPaymentPicker(context),
                 ),
+                if (!state.isSignedIn)
+                  AzaRow(
+                    leading: const Icon(
+                      Icons.person_outline_rounded,
+                      size: 20,
+                      color: MarketplaceTheme.ink,
+                    ),
+                    title: sw
+                        ? 'Hifadhi oda kwenye akaunti'
+                        : 'Save order to an account',
+                    subtitle: sw
+                        ? 'Ingia au fungua akaunti kwa sekunde chache'
+                        : 'Sign in or create an account in seconds',
+                    showChevron: true,
+                    onTap: () async {
+                      final ok = await openCustomerAuthScreen(
+                        context,
+                        initialMode: CustomerAuthMode.signIn,
+                      );
+                      if (ok && mounted) {
+                        setState(() {
+                          _phoneCtrl.text = state.customerPhone;
+                          _paymentMethod = state.defaultPaymentMethod;
+                        });
+                      }
+                    },
+                  ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                   child: TextField(

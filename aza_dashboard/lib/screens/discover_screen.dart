@@ -15,13 +15,12 @@ import 'item_detail_sheet.dart';
 import 'search_screen.dart';
 import 'shop_storefront_screen.dart';
 
-/// Calm, clean Android consumer Home screen:
-/// - Clean white header with Aza logo, tappable Location selector & Saved button
-/// - Capsule Search bar + Map shortcut
-/// - Minimal single-row Category pill filter strip
-/// - Single uncluttered "Nearby shops" horizontal carousel (no duplicate list)
-/// - Clean, airy 2-column "Popular products" studio grid with unobstructed photos
-///   and bottom-aligned Price + circular quick-add stepper
+/// Production consumer Home screen modeled on Wolt, Instacart & Bolt Market:
+/// - Pure `#FFFFFF` canvas (zero gray-card-on-gray-canvas heaviness)
+/// - Compact white address header + borderless `#F3F4F6` pill search bar with inline Map divider
+/// - Studio object squircle category strip (`58x58` soft `#F6F7F9` tiles)
+/// - Wolt-style `16:9` shop cards with overlapping store avatar badge, ETA pill & 1-line metadata
+/// - Instacart-style borderless `1:1` product tiles with floating corner `+` button & price-first text
 class DiscoverScreen extends StatelessWidget {
   const DiscoverScreen({
     super.key,
@@ -50,7 +49,7 @@ class DiscoverScreen extends StatelessWidget {
         .firstOrNull;
 
     return ColoredBox(
-      color: MarketplaceTheme.homeCanvas,
+      color: MarketplaceTheme.surface,
       child: Stack(
         children: [
           RefreshIndicator(
@@ -69,76 +68,86 @@ class DiscoverScreen extends StatelessWidget {
             child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: <Widget>[
-                // Calm White Top Header + Capsule Search Bar
+                // Compact Pure-White Address Header + Borderless Pill Search Bar
                 SliverToBoxAdapter(
                   child: Container(
                     color: MarketplaceTheme.surface,
-                    padding: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.only(bottom: 10),
                     child: SafeArea(
                       bottom: false,
                       child: Column(
                         children: [
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
                             child: Row(
                               children: [
-                                Image.asset(
-                                  'assets/images/app_logo.png',
-                                  width: 28,
-                                  height: 28,
-                                  errorBuilder: (_, _, _) => const Icon(
-                                    AzaIcons.shopActive,
-                                    size: 24,
-                                    color: MarketplaceTheme.ink,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
                                 Expanded(
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.opaque,
                                     onTap: () =>
                                         showAddressPickerSheet(context),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
+                                    child: Row(
                                       children: [
-                                        Text(
-                                          sw ? 'Eneo' : 'Location',
-                                          style: AzaText.caption.copyWith(
-                                            fontSize: 11,
+                                        Container(
+                                          width: 34,
+                                          height: 34,
+                                          alignment: Alignment.center,
+                                          decoration: const BoxDecoration(
+                                            color: MarketplaceTheme.controlFill,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.location_on_rounded,
+                                            size: 17,
+                                            color: MarketplaceTheme.ink,
                                           ),
                                         ),
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(
-                                              Icons.location_on_rounded,
-                                              size: 14,
-                                              color:
-                                                  MarketplaceTheme.positiveFg,
-                                            ),
-                                            const SizedBox(width: 3),
-                                            Flexible(
-                                              child: Text(
-                                                shortArea,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: AzaText.modalTitle
-                                                    .copyWith(fontSize: 15.5),
+                                        const SizedBox(width: 10),
+                                        Flexible(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                sw ? 'Eneo' : 'Location',
+                                                style: AzaText.caption.copyWith(
+                                                  fontSize: 11,
+                                                ),
                                               ),
-                                            ),
-                                            const Icon(
-                                              Icons.keyboard_arrow_down_rounded,
-                                              size: 18,
-                                              color: MarketplaceTheme.ink,
-                                            ),
-                                          ],
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Flexible(
+                                                    child: Text(
+                                                      shortArea,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: AzaText.modalTitle
+                                                          .copyWith(
+                                                        fontSize: 15,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 2),
+                                                  const Icon(
+                                                    Icons
+                                                        .keyboard_arrow_down_rounded,
+                                                    size: 18,
+                                                    color: MarketplaceTheme.ink,
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ],
                                     ),
                                   ),
                                 ),
                                 AzaCircleButton(
+                                  size: 38,
+                                  iconSize: 19,
                                   icon: Icons.favorite_border_rounded,
                                   badgeCount: state.savedCount,
                                   tooltip: 'Saved',
@@ -154,71 +163,86 @@ class DiscoverScreen extends StatelessWidget {
                             ),
                           ),
 
-                          // Capsule Search + Map Shortcut
+                          // Instacart / Uber Eats Borderless Pill Search Bar + Inline Map Divider
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: AzaPressScale(
-                                    scale: 0.99,
-                                    child: Material(
-                                      color: MarketplaceTheme.controlFill,
-                                      shape: const StadiumBorder(),
-                                      clipBehavior: Clip.antiAlias,
-                                      child: InkWell(
-                                        onTap: () {
-                                          Navigator.of(context).push(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) =>
-                                                  const SearchScreen(),
-                                            ),
-                                          );
-                                        },
-                                        child: SizedBox(
-                                          height: 44,
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 14,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                const Icon(
-                                                  Icons.search_rounded,
-                                                  size: 19,
-                                                  color:
-                                                      MarketplaceTheme.subInk,
-                                                ),
-                                                const SizedBox(width: 10),
-                                                Expanded(
-                                                  child: Text(
-                                                    sw
-                                                        ? 'Tafuta bidhaa au maduka...'
-                                                        : 'Search shops or products...',
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: AzaText.rowSubtitle
-                                                        .copyWith(fontSize: 14),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
+                            child: Container(
+                              height: 46,
+                              decoration: BoxDecoration(
+                                color: MarketplaceTheme.controlFill,
+                                borderRadius:
+                                    BorderRadius.circular(AzaRadius.pill),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: InkWell(
+                                      borderRadius: const BorderRadius.horizontal(
+                                        left: Radius.circular(AzaRadius.pill),
+                                      ),
+                                      onTap: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) =>
+                                                const SearchScreen(),
                                           ),
+                                        );
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 15,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.search_rounded,
+                                              size: 19,
+                                              color: MarketplaceTheme.subInk,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Text(
+                                                sw
+                                                    ? 'Tafuta maduka au bidhaa...'
+                                                    : 'Search shops, groceries, items...',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AzaText.rowSubtitle
+                                                    .copyWith(fontSize: 14),
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                AzaCircleButton(
-                                  size: 44,
-                                  iconSize: 19,
-                                  icon: Icons.map_outlined,
-                                  tooltip: 'View shops on map',
-                                  onTap: onOpenStoresMap ?? onOpenStoresTab,
-                                ),
-                              ],
+                                  Container(
+                                    width: 1,
+                                    height: 22,
+                                    color: MarketplaceTheme.border,
+                                  ),
+                                  InkWell(
+                                    borderRadius: const BorderRadius.horizontal(
+                                      right: Radius.circular(AzaRadius.pill),
+                                    ),
+                                    onTap: onOpenStoresMap ?? onOpenStoresTab,
+                                    child: const Tooltip(
+                                      message: 'View shops on map',
+                                      child: Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 11,
+                                        ),
+                                        child: Icon(
+                                          Icons.map_outlined,
+                                          size: 19,
+                                          color: MarketplaceTheme.ink,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ],
@@ -227,29 +251,61 @@ class DiscoverScreen extends StatelessWidget {
                   ),
                 ),
 
-                // Minimal Single-Row Category Pills
+                // Studio Object Squircle Category Strip (Wolt / Instacart pattern)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.only(top: 14, bottom: 4),
+                    padding: const EdgeInsets.only(top: 6, bottom: 6),
                     child: SizedBox(
-                      height: 36,
+                      height: 86,
                       child: ListView(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         scrollDirection: Axis.horizontal,
-                        children: <(String, String)>[
-                          ('All', sw ? 'Zote' : 'All'),
-                          ('Cooking Essentials', sw ? 'Mafuta' : 'Oil'),
-                          ('Grains & Flour', sw ? 'Nafaka' : 'Grains'),
-                          ('Dairy & Drinks', sw ? 'Vinywaji' : 'Drinks'),
-                          ('Household Care', sw ? 'Nyumbani' : 'Household'),
+                        children: <({
+                          String key,
+                          String label,
+                          String? asset,
+                          IconData icon,
+                        })>[
+                          (
+                            key: 'All',
+                            label: sw ? 'Zote' : 'All',
+                            asset: null,
+                            icon: AzaIcons.shop,
+                          ),
+                          (
+                            key: 'Cooking Essentials',
+                            label: sw ? 'Mafuta' : 'Cooking Oil',
+                            asset: 'assets/images/prod_oil.jpg',
+                            icon: Icons.opacity_outlined,
+                          ),
+                          (
+                            key: 'Grains & Flour',
+                            label: sw ? 'Nafaka' : 'Grains',
+                            asset: 'assets/images/prod_grains.jpg',
+                            icon: Icons.grain_rounded,
+                          ),
+                          (
+                            key: 'Dairy & Drinks',
+                            label: sw ? 'Vinywaji' : 'Drinks',
+                            asset: 'assets/images/prod_drinks.jpg',
+                            icon: Icons.local_drink_outlined,
+                          ),
+                          (
+                            key: 'Household Care',
+                            label: sw ? 'Nyumbani' : 'Household',
+                            asset: null,
+                            icon: Icons.cleaning_services_outlined,
+                          ),
                         ].map((cat) {
-                          final selected = state.selectedCategory == cat.$1;
+                          final selected = state.selectedCategory == cat.key;
                           return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: _CleanCategoryPill(
-                              label: cat.$2,
+                            padding: const EdgeInsets.only(right: 14),
+                            child: _StudioCategoryTile(
+                              label: cat.label,
+                              asset: cat.asset,
+                              icon: cat.icon,
                               selected: selected,
-                              onTap: () => state.setCategory(cat.$1),
+                              onTap: () => state.setCategory(cat.key),
                             ),
                           );
                         }).toList(),
@@ -258,83 +314,86 @@ class DiscoverScreen extends StatelessWidget {
                   ),
                 ),
 
-                // Live Active Order Tracker Pill (only visible while an order is active)
+                const SliverToBoxAdapter(
+                  child: Divider(height: 1, color: MarketplaceTheme.hairline),
+                ),
+
+                // Live Active Order Tracker Strip (only visible while an order is active)
                 if (activeOrder != null)
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-                      child: AzaPressScale(
-                        scale: 0.99,
-                        child: Container(
-                          decoration: MarketplaceTheme.elevatedCard(
-                            radius: AzaRadius.lg,
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: onOpenOrdersTab,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 11,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 34,
-                                      height: 34,
-                                      alignment: Alignment.center,
-                                      decoration: const BoxDecoration(
-                                        color: MarketplaceTheme.positiveBg,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Icon(
-                                        Icons.delivery_dining_rounded,
-                                        size: 18,
-                                        color: MarketplaceTheme.positiveFg,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 11),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            '${activeOrder.stage.label} · ${activeOrder.shopName}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: AzaText.label.copyWith(
-                                              fontSize: 13,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 1),
-                                          Text(
-                                            '${activeOrder.id} · ${activeOrder.etaLabel}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: AzaText.caption,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      sw ? 'Fuatilia' : 'Track',
-                                      style: AzaText.label.copyWith(
-                                        fontSize: 12.5,
-                                        color: MarketplaceTheme.positiveFg,
-                                      ),
-                                    ),
-                                    const Icon(
-                                      Icons.chevron_right_rounded,
-                                      size: 18,
-                                      color: MarketplaceTheme.positiveFg,
-                                    ),
-                                  ],
-                                ),
+                      child: Material(
+                        color: MarketplaceTheme.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(14),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: onOpenOrdersTab,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: MarketplaceTheme.hairline,
                               ),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 11,
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  alignment: Alignment.center,
+                                  decoration: const BoxDecoration(
+                                    color: MarketplaceTheme.positiveBg,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.delivery_dining_rounded,
+                                    size: 18,
+                                    color: MarketplaceTheme.positiveFg,
+                                  ),
+                                ),
+                                const SizedBox(width: 11),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${activeOrder.stage.label} · ${activeOrder.shopName}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AzaText.label.copyWith(
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 1),
+                                      Text(
+                                        '${activeOrder.id} · ${activeOrder.etaLabel}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AzaText.caption,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  sw ? 'Fuatilia' : 'Track',
+                                  style: AzaText.label.copyWith(
+                                    fontSize: 12.5,
+                                    color: MarketplaceTheme.positiveFg,
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: MarketplaceTheme.positiveFg,
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -342,7 +401,7 @@ class DiscoverScreen extends StatelessWidget {
                     ),
                   ),
 
-                // Clean Uncluttered "Nearby shops" Horizontal Carousel
+                // Wolt / Bolt Food "Nearby shops" Horizontal Storefront Carousel
                 SliverToBoxAdapter(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -354,25 +413,24 @@ class DiscoverScreen extends StatelessWidget {
                           children: [
                             Text(
                               sw ? 'Maduka ya Karibu' : 'Nearby shops',
-                              style: AzaText.pageTitle.copyWith(fontSize: 18.5),
+                              style: AzaText.pageTitle.copyWith(fontSize: 19),
                             ),
                             GestureDetector(
                               onTap: onOpenStoresTab,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    sw ? 'Ona yote' : 'See all',
-                                    style: AzaText.label.copyWith(
-                                      color: MarketplaceTheme.positiveFg,
-                                    ),
-                                  ),
-                                  const Icon(
-                                    Icons.chevron_right_rounded,
-                                    size: 18,
-                                    color: MarketplaceTheme.positiveFg,
-                                  ),
-                                ],
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: MarketplaceTheme.controlFill,
+                                  borderRadius:
+                                      BorderRadius.circular(AzaRadius.pill),
+                                ),
+                                child: Text(
+                                  sw ? 'Ona yote' : 'See all',
+                                  style: AzaText.label.copyWith(fontSize: 12),
+                                ),
                               ),
                             ),
                           ],
@@ -384,10 +442,10 @@ class DiscoverScreen extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           scrollDirection: Axis.horizontal,
                           itemCount: shops.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 12),
+                          separatorBuilder: (_, _) => const SizedBox(width: 14),
                           itemBuilder: (context, idx) {
                             final shop = shops[idx];
-                            return _CleanShopCard(
+                            return _WoltShopCarouselCard(
                               shop: shop,
                               sw: sw,
                               isFavorite: state.isShopFavorite(shop.id),
@@ -409,16 +467,16 @@ class DiscoverScreen extends StatelessWidget {
                   ),
                 ),
 
-                // Clean 2-Column "Popular products" Grid right on Home
+                // Instacart / Wolt Borderless 1:1 Retail Product Grid
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
+                    padding: const EdgeInsets.fromLTRB(16, 22, 16, 12),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
                           sw ? 'Bidhaa Maarufu' : 'Popular products',
-                          style: AzaText.pageTitle.copyWith(fontSize: 18.5),
+                          style: AzaText.pageTitle.copyWith(fontSize: 19),
                         ),
                         if (state.cartCount > 0)
                           GestureDetector(
@@ -466,9 +524,9 @@ class DiscoverScreen extends StatelessWidget {
                       gridDelegate:
                           const SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: 2,
-                        mainAxisSpacing: 12,
+                        mainAxisSpacing: 18,
                         crossAxisSpacing: 12,
-                        mainAxisExtent: 246,
+                        mainAxisExtent: 238,
                       ),
                       delegate: SliverChildBuilderDelegate(
                         (context, idx) {
@@ -480,7 +538,7 @@ class DiscoverScreen extends StatelessWidget {
                           final qty = best != null
                               ? state.qtyInCartForListing(best.id)
                               : 0;
-                          return _CleanProductGridCard(
+                          return _RetailProductTile(
                             product: product,
                             bestListing: best,
                             bestShop: bestShop,
@@ -548,52 +606,99 @@ class DiscoverScreen extends StatelessWidget {
   }
 }
 
-class _CleanCategoryPill extends StatelessWidget {
-  const _CleanCategoryPill({
+class _StudioCategoryTile extends StatelessWidget {
+  const _StudioCategoryTile({
     required this.label,
+    required this.asset,
+    required this.icon,
     required this.selected,
     required this.onTap,
   });
 
   final String label;
+  final String? asset;
+  final IconData icon;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return AzaPressScale(
-      scale: 0.95,
-      child: GestureDetector(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
-        child: AnimatedContainer(
-          duration: AzaMotion.fast,
-          padding: const EdgeInsets.symmetric(horizontal: 15),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected
-                ? MarketplaceTheme.primary
-                : MarketplaceTheme.surface,
-            borderRadius: BorderRadius.circular(AzaRadius.pill),
-            boxShadow: selected ? null : MarketplaceTheme.cardShadow,
-          ),
-          child: Text(
-            label,
-            style: AzaText.label.copyWith(
-              fontSize: 13,
-              color: selected ? Colors.white : MarketplaceTheme.ink,
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 66,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedContainer(
+              duration: AzaMotion.fast,
+              width: 56,
+              height: 56,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: selected
+                    ? MarketplaceTheme.positiveBg
+                    : const Color(0xFFF6F7F9),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: selected
+                      ? MarketplaceTheme.ink
+                      : MarketplaceTheme.hairline,
+                  width: selected ? 1.5 : 1,
+                ),
+              ),
+              child: asset != null
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.asset(
+                        asset!,
+                        fit: BoxFit.contain,
+                        cacheWidth: 140,
+                        errorBuilder: (_, _, _) => Icon(
+                          icon,
+                          size: 22,
+                          color: MarketplaceTheme.ink,
+                        ),
+                      ),
+                    )
+                  : Icon(
+                      icon,
+                      size: 22,
+                      color: MarketplaceTheme.ink,
+                    ),
             ),
-          ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: AzaText.caption.copyWith(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected
+                    ? MarketplaceTheme.ink
+                    : MarketplaceTheme.inkSecondary,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _CleanShopCard extends StatelessWidget {
-  const _CleanShopCard({
+/// Real Wolt / Bolt Food Storefront Carousel Card:
+/// - Clean `16:9` cover image (`borderRadius: 14`) with zero muddy dark gradient
+/// - Top-left promo/price pill + top-right translucent white circle heart
+/// - Overlapping store logo avatar (`38x38`, `2.5px` white ring) at bottom-left of cover
+/// - Pure white 2-line metadata below: `[Shop Name]` + `[ETA pill]`, then `★ 4.8 · 1.2 km · Free delivery`
+class _WoltShopCarouselCard extends StatelessWidget {
+  const _WoltShopCarouselCard({
     required this.shop,
     required this.isFavorite,
     required this.onToggleFavorite,
@@ -609,161 +714,161 @@ class _CleanShopCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AzaPressScale(
-      scale: 0.98,
-      child: Container(
-        width: 256,
-        decoration: MarketplaceTheme.elevatedCard(radius: 18),
-        clipBehavior: Clip.antiAlias,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  height: 118,
-                  width: double.infinity,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ShopPhoto(
-                        shopId: shop.id,
-                        radius: 0,
-                        fit: BoxFit.cover,
+    final deliveryText = shop.freeDeliveryOverTzs != null
+        ? (sw ? 'Usafiri bure' : 'Free delivery')
+        : formatTzs(shop.deliveryFeeTzs);
+
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 266,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              height: 152,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: 140,
+                    child: ShopPhoto(
+                      shopId: shop.id,
+                      imageUrl: shop.imageUrl,
+                      radius: 14,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
                       ),
-                      const DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: shop.freeDeliveryOverTzs != null
+                            ? MarketplaceTheme.positiveFg
+                            : Colors.white.withValues(alpha: 0.95),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        shop.freeDeliveryOverTzs != null
+                            ? (sw ? 'Usafiri 0 TZS' : '0 TZS delivery')
+                            : (sw ? 'Bei za dukani' : 'In-store prices'),
+                        style: AzaText.label.copyWith(
+                          fontSize: 10.5,
+                          color: shop.freeDeliveryOverTzs != null
+                              ? Colors.white
+                              : MarketplaceTheme.ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: GestureDetector(
+                      onTap: onToggleFavorite,
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: <Color>[
-                              Color(0x14000000),
-                              Color(0x00000000),
-                              Color(0x36000000),
-                            ],
-                          ),
+                          color: Colors.white.withValues(alpha: 0.94),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          isFavorite
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          size: 16,
+                          color: isFavorite
+                              ? MarketplaceTheme.danger
+                              : MarketplaceTheme.ink,
                         ),
                       ),
-                      Positioned(
-                        top: 8,
-                        right: 8,
-                        child: GestureDetector(
-                          onTap: onToggleFavorite,
-                          child: Container(
-                            width: 30,
-                            height: 30,
-                            alignment: Alignment.center,
-                            decoration: const BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              isFavorite
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              size: 16,
-                              color: isFavorite
-                                  ? MarketplaceTheme.danger
-                                  : MarketplaceTheme.ink,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 8,
-                        left: 10,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.94),
-                            borderRadius: BorderRadius.circular(AzaRadius.pill),
-                          ),
-                          child: Text(
-                            shop.etaMinutes,
-                            style: AzaText.label.copyWith(fontSize: 10.5),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
+                  ),
+                  // Overlapping Store Logo Badge
+                  Positioned(
+                    bottom: 0,
+                    left: 12,
+                    child: _ShopLogoBadge(name: shop.name, size: 38),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    shop.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AzaText.modalTitle.copyWith(fontSize: 15.5),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              shop.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AzaText.modalTitle.copyWith(fontSize: 15),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          const Icon(
-                            Icons.star_rounded,
-                            size: 14,
-                            color: MarketplaceTheme.star,
-                          ),
-                          const SizedBox(width: 2),
-                          Text(
-                            shop.rating.toStringAsFixed(1),
-                            style: AzaText.label.copyWith(fontSize: 12),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${shop.distanceKm.toStringAsFixed(1)} km · ${shop.category}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AzaText.caption,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        shop.freeDeliveryOverTzs != null
-                            ? (sw
-                                ? 'Usafiri bure juu ya ${formatShortTzs(shop.freeDeliveryOverTzs!)}'
-                                : 'Free delivery over ${formatShortTzs(shop.freeDeliveryOverTzs!)}')
-                            : (sw
-                                ? 'Usafiri ${formatTzs(shop.deliveryFeeTzs)}'
-                                : 'Delivery ${formatTzs(shop.deliveryFeeTzs)}'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AzaText.caption.copyWith(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: shop.freeDeliveryOverTzs != null
-                              ? MarketplaceTheme.positiveFg
-                              : MarketplaceTheme.inkSecondary,
-                        ),
-                      ),
-                    ],
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: MarketplaceTheme.controlFill,
+                    borderRadius: BorderRadius.circular(AzaRadius.pill),
+                  ),
+                  child: Text(
+                    shop.etaMinutes,
+                    style: AzaText.label.copyWith(fontSize: 11),
                   ),
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 3),
+            Row(
+              children: [
+                const Icon(
+                  Icons.star_rounded,
+                  size: 14,
+                  color: MarketplaceTheme.star,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  shop.rating.toStringAsFixed(1),
+                  style: AzaText.label.copyWith(fontSize: 12),
+                ),
+                Expanded(
+                  child: Text(
+                    ' (${shop.reviewCount}) · ${shop.distanceKm.toStringAsFixed(1)} km · $deliveryText',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AzaText.caption.copyWith(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// Ultra-clean 2-column Home Product Card:
-/// - Unobstructed studio photo stage with generous padding & subtle corner heart
-/// - Crisp title + single-line size/shop subtitle
-/// - Clean bottom row pairing bold tabular price with an inline `+` / `- 1 +` pill
-class _CleanProductGridCard extends StatelessWidget {
-  const _CleanProductGridCard({
+/// Real Instacart / Wolt Borderless `1:1` Retail Product Tile:
+/// - No outer card border or shadow (sits cleanly on `#FFFFFF`)
+/// - `1:1` `#F7F8FA` rounded (`14px`) product image stage
+/// - Floating `+` / `[- 1 +]` button anchored at bottom-right corner of the image
+/// - Price-first typography below image: Bold Price -> 2-line Title -> Unit/Shop
+class _RetailProductTile extends StatelessWidget {
+  const _RetailProductTile({
     required this.product,
     required this.bestListing,
     required this.bestShop,
@@ -791,191 +896,241 @@ class _CleanProductGridCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AzaPressScale(
-      scale: 0.98,
-      child: AnimatedContainer(
-        duration: AzaMotion.fast,
-        decoration: MarketplaceTheme.elevatedCard(
-          radius: 18,
-          highlighted: qtyInCart > 0,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Unobstructed studio product stage
-                  Expanded(
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: MarketplaceTheme.surfaceSubtle,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: ProductPhoto(
-                              skuKey: product.skuKey,
-                              category: product.category,
-                              radius: AzaRadius.sm,
-                              fit: BoxFit.contain,
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          top: 6,
-                          right: 6,
-                          child: GestureDetector(
-                            onTap: onToggleFavorite,
-                            child: Container(
-                              width: 28,
-                              height: 28,
-                              alignment: Alignment.center,
-                              decoration: const BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                isFavorite
-                                    ? Icons.favorite_rounded
-                                    : Icons.favorite_border_rounded,
-                                size: 15,
-                                color: isFavorite
-                                    ? MarketplaceTheme.danger
-                                    : MarketplaceTheme.subInk,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF7F8FA),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: ProductPhoto(
+                      skuKey: product.skuKey,
+                      category: product.category,
+                      imageUrl: product.imageUrl,
+                      radius: 8,
+                      fit: BoxFit.contain,
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    '${product.brand} ${product.name}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AzaText.label.copyWith(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    bestShop != null
-                        ? '${product.sizeLabel} · ${bestShop!.name}'
-                        : product.sizeLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AzaText.caption.copyWith(fontSize: 11.5),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          bestListing != null
-                              ? formatTzs(bestListing!.priceTzs)
-                              : (sw ? 'Imeisha' : 'Out of stock'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AzaText.rowAmount.copyWith(fontSize: 14.5),
-                        ),
+                ),
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: GestureDetector(
+                    onTap: onToggleFavorite,
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.92),
+                        shape: BoxShape.circle,
                       ),
-                      if (bestListing != null) ...[
-                        const SizedBox(width: 6),
-                        AnimatedSwitcher(
-                          duration: AzaMotion.fast,
-                          child: qtyInCart > 0
-                              ? Container(
-                                  key: const ValueKey<String>('qty'),
-                                  height: 30,
-                                  decoration: BoxDecoration(
-                                    color: MarketplaceTheme.primary,
-                                    borderRadius:
-                                        BorderRadius.circular(AzaRadius.pill),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      GestureDetector(
-                                        onTap: onDecrement,
-                                        child: const Padding(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                          ),
-                                          child: Icon(
-                                            Icons.remove_rounded,
-                                            size: 13,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ),
-                                      Text(
-                                        '$qtyInCart',
-                                        style: const TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: Colors.white,
-                                          fontFeatures: AzaText.tabular,
-                                        ),
-                                      ),
-                                      GestureDetector(
-                                        onTap: onIncrement,
-                                        child: const Padding(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                          ),
-                                          child: Icon(
-                                            Icons.add_rounded,
-                                            size: 13,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                )
-                              : GestureDetector(
-                                  key: const ValueKey<String>('add'),
-                                  onTap: onAdd,
-                                  child: Container(
-                                    width: 30,
-                                    height: 30,
-                                    alignment: Alignment.center,
-                                    decoration: const BoxDecoration(
-                                      color: MarketplaceTheme.primary,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(
-                                      Icons.add_rounded,
-                                      size: 17,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      ],
-                    ],
+                      child: Icon(
+                        isFavorite
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        size: 15,
+                        color: isFavorite
+                            ? MarketplaceTheme.danger
+                            : MarketplaceTheme.subInk,
+                      ),
+                    ),
+                  ),
+                ),
+                if (bestListing != null)
+                  Positioned(
+                    right: 8,
+                    bottom: 8,
+                    child: _FloatingImageAddButton(
+                      qtyInCart: qtyInCart,
+                      onAdd: onAdd,
+                      onIncrement: onIncrement,
+                      onDecrement: onDecrement,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          // Row 1: Price ABOVE Name (Instacart / Uber Eats Grocery standard)
+          Text(
+            bestListing != null
+                ? formatTzs(bestListing!.priceTzs)
+                : (sw ? 'Imeisha' : 'Out of stock'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AzaText.rowAmount.copyWith(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 2),
+          // Row 2: Product Name (2 lines max)
+          Text(
+            '${product.brand} ${product.name}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AzaText.rowTitle.copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              height: 1.25,
+            ),
+          ),
+          const SizedBox(height: 2),
+          // Row 3: Weight / Size & Shop
+          Text(
+            bestShop != null
+                ? '${product.sizeLabel} · ${bestShop!.name}'
+                : product.sizeLabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AzaText.caption.copyWith(fontSize: 11.5),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FloatingImageAddButton extends StatelessWidget {
+  const _FloatingImageAddButton({
+    required this.qtyInCart,
+    this.onAdd,
+    this.onIncrement,
+    this.onDecrement,
+  });
+
+  final int qtyInCart;
+  final VoidCallback? onAdd;
+  final VoidCallback? onIncrement;
+  final VoidCallback? onDecrement;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: AzaMotion.fast,
+      child: qtyInCart > 0
+          ? Container(
+              key: const ValueKey<String>('qty'),
+              height: 32,
+              decoration: BoxDecoration(
+                color: MarketplaceTheme.primary,
+                borderRadius: BorderRadius.circular(AzaRadius.pill),
+                boxShadow: MarketplaceTheme.dishDashShadow,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GestureDetector(
+                    onTap: onDecrement,
+                    behavior: HitTestBehavior.opaque,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      child: Icon(
+                        Icons.remove_rounded,
+                        size: 14,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '$qtyInCart',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      fontFeatures: AzaText.tabular,
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: onIncrement,
+                    behavior: HitTestBehavior.opaque,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      child: Icon(
+                        Icons.add,
+                        size: 14,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
                 ],
               ),
+            )
+          : GestureDetector(
+              key: const ValueKey<String>('add'),
+              onTap: onAdd,
+              child: Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  boxShadow: MarketplaceTheme.dishDashShadow,
+                ),
+                child: const Icon(
+                  Icons.add,
+                  size: 19,
+                  color: MarketplaceTheme.ink,
+                ),
+              ),
             ),
+    );
+  }
+}
+
+class _ShopLogoBadge extends StatelessWidget {
+  const _ShopLogoBadge({required this.name, this.size = 40});
+
+  final String name;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: MarketplaceTheme.toneFor(name),
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: Colors.white, width: 2.5),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x1F0F172A),
+            blurRadius: 8,
+            offset: Offset(0, 2),
           ),
+        ],
+      ),
+      child: Text(
+        MarketplaceTheme.monogramFor(name),
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: size * 0.36,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.3,
         ),
       ),
     );
   }
 }
 
-/// Elevated Android horizontal Shop card used in `StoresScreen`.
+/// Full-width Wolt / Bolt Food Storefront Feed Card used in `StoresScreen` list view:
+/// - Wide `16:9` cover image (`height: 158`, `radius: 14`)
+/// - Overlapping store logo badge at bottom-left of cover photo
+/// - Line 1: Bold Shop Name + `#F3F4F6` ETA pill
+/// - Line 2: Single dot-separated metadata string (`★ 4.8 (124) · 1.2 km · Free delivery · 8 items`)
 class AndroidShopListCard extends StatelessWidget {
   const AndroidShopListCard({
     super.key,
@@ -994,162 +1149,154 @@ class AndroidShopListCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AzaPressScale(
-      scale: 0.99,
-      child: Container(
-        decoration: MarketplaceTheme.elevatedCard(radius: AzaRadius.lg),
-        clipBehavior: Clip.antiAlias,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+    final deliveryLabel = shop.freeDeliveryOverTzs != null
+        ? 'Free delivery'
+        : 'Delivery ${formatTzs(shop.deliveryFeeTzs)}';
+
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              height: 168,
+              child: Stack(
+                clipBehavior: Clip.none,
                 children: [
-                  ShopPhoto(
-                    shopId: shop.id,
-                    width: 82,
-                    height: 82,
-                    radius: AzaRadius.md,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                shop.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AzaText.modalTitle.copyWith(
-                                  fontSize: 15.5,
-                                ),
-                              ),
-                            ),
-                            GestureDetector(
-                              onTap: onToggleFavorite,
-                              child: Padding(
-                                padding: const EdgeInsets.only(left: 6),
-                                child: Icon(
-                                  isFavorite
-                                      ? Icons.favorite_rounded
-                                      : Icons.favorite_border_rounded,
-                                  size: 19,
-                                  color: isFavorite
-                                      ? MarketplaceTheme.danger
-                                      : MarketplaceTheme.inkTertiary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.star_rounded,
-                              size: 14,
-                              color: MarketplaceTheme.star,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              '${shop.rating.toStringAsFixed(1)} (${shop.reviewCount})',
-                              style: AzaText.label.copyWith(fontSize: 12),
-                            ),
-                            Expanded(
-                              child: Text(
-                                ' · ${shop.etaMinutes} · ${shop.distanceKm.toStringAsFixed(1)} km',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AzaText.caption.copyWith(fontSize: 12),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${shop.category} · ${shop.area.split(',').first}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AzaText.caption.copyWith(fontSize: 11.5),
-                        ),
-                        const SizedBox(height: 7),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            if (shop.freeDeliveryOverTzs != null)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: MarketplaceTheme.positiveBg,
-                                  borderRadius:
-                                      BorderRadius.circular(AzaRadius.pill),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.local_shipping_outlined,
-                                      size: 11.5,
-                                      color: MarketplaceTheme.positiveFg,
-                                    ),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      'Free delivery',
-                                      style: TextStyle(
-                                        fontFamily: AzaText.fontFamily,
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: MarketplaceTheme.positiveFg,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: MarketplaceTheme.surfaceSubtle,
-                                borderRadius:
-                                    BorderRadius.circular(AzaRadius.pill),
-                              ),
-                              child: Text(
-                                '$itemCount items',
-                                style: AzaText.caption.copyWith(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: MarketplaceTheme.inkSecondary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: 154,
+                    child: ShopPhoto(
+                      shopId: shop.id,
+                      imageUrl: shop.imageUrl,
+                      radius: 14,
+                      fit: BoxFit.cover,
                     ),
+                  ),
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: shop.freeDeliveryOverTzs != null
+                            ? MarketplaceTheme.positiveFg
+                            : Colors.white.withValues(alpha: 0.95),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        shop.freeDeliveryOverTzs != null
+                            ? '0 TZS delivery'
+                            : 'In-store prices',
+                        style: AzaText.label.copyWith(
+                          fontSize: 11,
+                          color: shop.freeDeliveryOverTzs != null
+                              ? Colors.white
+                              : MarketplaceTheme.ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: GestureDetector(
+                      onTap: onToggleFavorite,
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.94),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          isFavorite
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          size: 17,
+                          color: isFavorite
+                              ? MarketplaceTheme.danger
+                              : MarketplaceTheme.ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 0,
+                    left: 14,
+                    child: _ShopLogoBadge(name: shop.name, size: 42),
                   ),
                 ],
               ),
             ),
-          ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    shop.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AzaText.modalTitle.copyWith(fontSize: 16.5),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: MarketplaceTheme.controlFill,
+                    borderRadius: BorderRadius.circular(AzaRadius.pill),
+                  ),
+                  child: Text(
+                    shop.etaMinutes,
+                    style: AzaText.label.copyWith(fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Row(
+              children: [
+                const Icon(
+                  Icons.star_rounded,
+                  size: 14,
+                  color: MarketplaceTheme.star,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  '${shop.rating.toStringAsFixed(1)} (${shop.reviewCount})',
+                  style: AzaText.label.copyWith(fontSize: 12.5),
+                ),
+                Expanded(
+                  child: Text(
+                    ' · ${shop.distanceKm.toStringAsFixed(1)} km · $deliveryLabel · $itemCount items',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AzaText.caption.copyWith(fontSize: 12.5),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// Elevated 2-column Shop Grid Card used in `StoresScreen`.
+/// Clean 2-column Shop Grid Tile used in `StoresScreen` grid mode.
 class AzaShopCard extends StatelessWidget {
   const AzaShopCard({
     super.key,
@@ -1168,101 +1315,75 @@ class AzaShopCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AzaPressScale(
-      scale: 0.98,
-      child: Container(
-        decoration: MarketplaceTheme.elevatedCard(radius: AzaRadius.lg),
-        clipBehavior: Clip.antiAlias,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: ShopPhoto(
-                            shopId: shop.id,
-                            radius: AzaRadius.md,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                        Positioned(
-                          top: 6,
-                          right: 6,
-                          child: GestureDetector(
-                            onTap: onToggleFavorite,
-                            child: Container(
-                              width: 30,
-                              height: 30,
-                              alignment: Alignment.center,
-                              decoration: const BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                isFavorite
-                                    ? Icons.favorite_rounded
-                                    : Icons.favorite_border_rounded,
-                                size: 16,
-                                color: isFavorite
-                                    ? MarketplaceTheme.danger
-                                    : MarketplaceTheme.ink,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fill(
+                  bottom: 8,
+                  child: ShopPhoto(
+                    shopId: shop.id,
+                    radius: 14,
+                    fit: BoxFit.cover,
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    shop.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AzaText.rowTitle.copyWith(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '$itemCount items · ${shop.etaMinutes}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AzaText.caption,
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${shop.distanceKm.toStringAsFixed(1)} km',
-                          style: AzaText.rowAmount.copyWith(fontSize: 13),
-                        ),
+                ),
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: GestureDetector(
+                    onTap: onToggleFavorite,
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.94),
+                        shape: BoxShape.circle,
                       ),
-                      const Icon(
-                        Icons.star_rounded,
+                      child: Icon(
+                        isFavorite
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
                         size: 15,
-                        color: MarketplaceTheme.star,
+                        color: isFavorite
+                            ? MarketplaceTheme.danger
+                            : MarketplaceTheme.ink,
                       ),
-                      const SizedBox(width: 2),
-                      Text(
-                        shop.rating.toStringAsFixed(1),
-                        style: AzaText.label.copyWith(fontSize: 12.5),
-                      ),
-                    ],
+                    ),
                   ),
-                ],
-              ),
+                ),
+                Positioned(
+                  bottom: 0,
+                  left: 10,
+                  child: _ShopLogoBadge(name: shop.name, size: 34),
+                ),
+              ],
             ),
           ),
-        ),
+          const SizedBox(height: 6),
+          Text(
+            shop.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AzaText.rowTitle.copyWith(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '★ ${shop.rating.toStringAsFixed(1)} · ${shop.distanceKm.toStringAsFixed(1)} km · ${shop.etaMinutes}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AzaText.caption.copyWith(fontSize: 11.5),
+          ),
+        ],
       ),
     );
   }
