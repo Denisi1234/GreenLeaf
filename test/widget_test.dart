@@ -9,9 +9,8 @@ import 'package:aza_pos/app.dart';
 import 'package:aza_pos/service/pos_local_store.dart';
 import 'package:aza_pos/square_pos/auth/square_login_screen.dart';
 import 'package:aza_pos/square_pos/auth/square_onboarding_wizard.dart';
-import 'package:aza_pos/square_pos/auth/square_setup_guide_sheet.dart';
 import 'package:aza_pos/square_pos/core/square_core.dart';
-import 'package:aza_pos/square_pos/shell/square_app_shell.dart';
+import 'package:aza_pos/square_pos/simple/square_simple_sheet_screen.dart';
 import 'support/memory_pos_database.dart';
 import 'support/ui_test_fonts.dart';
 
@@ -62,7 +61,7 @@ void main() {
 
     expect(find.byType(SquareWelcomeScreen), findsOneWidget);
     expect(find.text('Aza POS'), findsOneWidget);
-    expect(find.text('Create account'), findsOneWidget);
+    expect(find.text('Create store'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
     Future<void> switchLanguage(String label) async {
       await tester.runAsync(() async {
@@ -97,7 +96,7 @@ void main() {
   });
 
   testWidgets(
-      'completes full 4-step Square Onboarding Wizard into SquareAppShell',
+      'completes single-screen store onboarding into SquareSimpleSheetScreen',
       (WidgetTester tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -134,78 +133,43 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Tap Create account -> Step 1 of 4
-    await tester.tap(find.text('Create account'));
+    // Tap Create store -> Single-screen store creation
+    await tester.tap(find.text('Create store'));
     await tester.pumpAndSettle();
     expect(find.byType(SquareOnboardingWizard), findsOneWidget);
-    expect(find.text('Step 1 of 4'), findsOneWidget);
-    expect(find.text('Create your account'), findsOneWidget);
 
-    final step1Fields = find.byType(TextField);
-    await tester.enterText(step1Fields.at(0), 'Amina Owner');
-    await tester.enterText(step1Fields.at(1), '0712345678');
-    await tester.enterText(step1Fields.at(2), 'secret123');
-    await tester.enterText(step1Fields.at(3), 'secret123');
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
-    // Step 2 of 4: Tell us about your business
-    expect(find.text('Step 2 of 4'), findsOneWidget);
-    expect(find.text('Tell us about your business'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).first, 'GreenLeaf Shop');
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
-    // Step 3 of 4: Retail register defaults
-    expect(find.text('Step 3 of 4'), findsOneWidget);
-    expect(find.text('Retail register defaults'), findsOneWidget);
-
-    await tester.tap(find.text('Continue'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 250)));
-    await tester.pumpAndSettle();
-
-    // Step 4 of 4: Set up your register
-    expect(find.text('Step 4 of 4'), findsOneWidget);
-    expect(find.text('Set up your register'), findsOneWidget);
-    await tester.tap(find.text('Start selling'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 250)));
-    await tester.pumpAndSettle();
-
-    // Lands in SquareAppShell with saved store name & onboarding marked done
-    expect(find.byType(SquareAppShell), findsOneWidget);
-    expect(store.hasCompletedOnboarding, isTrue);
-    expect(store.profile.storeName, 'GreenLeaf Shop');
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('SquareSetupGuideSheet renders all 4 milestones cleanly',
-      (WidgetTester tester) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-
-    final store = PosLocalStore();
-    addTearDown(store.dispose);
-
-    await tester.pumpWidget(
-      ChangeNotifierProvider.value(
-        value: store,
-        child: MaterialApp(
-          theme: buildSquareTheme(),
-          home: const Scaffold(body: SquareSetupGuideSheet()),
-        ),
-      ),
+    await tester.enterText(
+      find.byKey(const ValueKey('quick-store-name')),
+      'GreenLeaf Shop',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('quick-owner-name')),
+      'Amina Owner',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('quick-phone')),
+      '0712345678',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('wizard-password')),
+      'secret123',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('wizard-confirm-password')),
+      'secret123',
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Setup Guide'), findsOneWidget);
-    expect(find.text('Set up business profile'), findsOneWidget);
-    expect(find.text('Add your first item'), findsOneWidget);
-    expect(find.text('Connect receipt printer'), findsOneWidget);
-    expect(find.text('Take your first payment'), findsOneWidget);
+    await tester.tap(find.text('Create store & start selling'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 250)),
+    );
+    await tester.pumpAndSettle();
+
+    // Lands directly in SquareSimpleSheetScreen with onboarding marked complete
+    expect(find.byType(SquareSimpleSheetScreen), findsOneWidget);
+    expect(store.hasCompletedOnboarding, isTrue);
+    expect(store.profile.storeName, 'GreenLeaf Shop');
     expect(tester.takeException(), isNull);
   });
 }

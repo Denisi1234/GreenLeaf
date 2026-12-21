@@ -457,9 +457,38 @@ mixin PosCartInventoryStore on ChangeNotifier {
         extraUsedCodes: extraUsedCodes,
       );
 
+  static String _normalizeProductName(String name) =>
+      name.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
+  /// Returns an existing product with the same name (ignoring case and extra
+  /// spacing), optionally excluding [excludeCode] when editing an item.
+  InventoryProductItem? findProductByName(
+    String name, {
+    String? excludeCode,
+  }) {
+    final target = _normalizeProductName(name);
+    if (target.isEmpty) return null;
+    final excluded = excludeCode?.trim().toUpperCase();
+    for (final item in _allInventory) {
+      if (excluded != null &&
+          excluded.isNotEmpty &&
+          item.code.trim().toUpperCase() == excluded) {
+        continue;
+      }
+      if (_normalizeProductName(item.name) == target) {
+        return item;
+      }
+    }
+    return null;
+  }
+
   Future<InventoryProductItem> addProduct(InventoryProductItem product) async {
     if (!hasPermission('Manage Inventory')) {
       throw StateError('You do not have permission to manage inventory.');
+    }
+    final duplicate = findProductByName(product.name);
+    if (duplicate != null) {
+      throw StateError('A product named "${duplicate.name}" already exists.');
     }
     var resolvedProduct = product;
     final trimmedCode = product.code.trim();
@@ -517,6 +546,13 @@ mixin PosCartInventoryStore on ChangeNotifier {
     }
     final index = _allInventory.indexWhere((item) => item.code == product.code);
     if (index != -1) {
+      final duplicate = findProductByName(
+        product.name,
+        excludeCode: product.code,
+      );
+      if (duplicate != null) {
+        throw StateError('A product named "${duplicate.name}" already exists.');
+      }
       final previous = _allInventory[index];
       await _database.upsertInventoryItem(product, _activeStoreId);
       _allInventory[index] = product;

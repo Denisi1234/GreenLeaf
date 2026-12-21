@@ -171,7 +171,6 @@ class PosLocalStore extends ChangeNotifier
   final List<AuditLogEntry> _auditLogs = <AuditLogEntry>[];
   @override
   AppProfileData _profile = AppProfileData.empty();
-  @override
   ReceiptSettings _receiptSettings = const ReceiptSettings();
   @override
   StorePreferences _storePreferences = const StorePreferences();

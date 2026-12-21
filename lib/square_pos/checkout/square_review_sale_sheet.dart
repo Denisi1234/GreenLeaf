@@ -10,20 +10,17 @@ import '../../utils/quantity_formatter.dart';
 import '../core/square_core.dart';
 import '../customers/square_customers_screen.dart';
 import '../payment/square_payment_sheets.dart';
-import 'square_saved_baskets_sheet.dart';
 
 /// Exact 2025–2026 Square POS Mobile "Current sale / Review sale" full-screen sheet:
-/// - SqModalHeader: `×` | `Current sale (N)` | `•••` (Save basket, Clear sale)
+/// - SqModalHeader: `×` | `Current sale (N)` | `•••` (Clear sale)
 /// - Add customer & Apply discount rows matching Square POS Mobile cart (`03_review_sale_cart.png`)
 /// - Edge-to-edge hairline line items with inline `-` / `+` quantity steppers & tap-to-edit
 /// - Clean tabular Subtotal / Discount / Total summary
-/// - Pinned dual pill bar: [Save basket] (#EFEFEF) + [Charge TSh XX,XXX] (#000000)
+/// - Pinned dual pill bar: [Save cart] (#EFEFEF) + [Charge TSh XX,XXX] (#000000)
 class SquareReviewSaleSheet extends StatelessWidget {
   const SquareReviewSaleSheet({
     super.key,
     required this.onCharge,
-    this.embedded = false,
-    this.pendingAmount = 0,
     this.selectedCustomer,
     this.discountAmount = 0,
     this.discountLabel,
@@ -34,8 +31,6 @@ class SquareReviewSaleSheet extends StatelessWidget {
   });
 
   final VoidCallback onCharge;
-  final bool embedded;
-  final double pendingAmount;
   final String? selectedCustomer;
   final double discountAmount;
   final String? discountLabel;
@@ -79,6 +74,29 @@ class SquareReviewSaleSheet extends StatelessWidget {
       ? p.code!
       : '${p.name}|${p.size}|${p.price}|${p.type.name}';
 
+  Future<void> _saveCart(
+    BuildContext context,
+    PosLocalStore store,
+    bool sw,
+  ) async {
+    final customerName = selectedCustomer?.trim().isNotEmpty == true
+        ? selectedCustomer!.trim()
+        : null;
+    final held = await store.suspendCurrentSale(customerName: customerName);
+    if (held == null || !context.mounted) return;
+    onCustomerChanged?.call(null);
+    onDiscountChanged?.call(0, null);
+    onTaxExemptChanged?.call(false);
+    Navigator.of(context).pop();
+    final label = held.customerName?.trim().isNotEmpty == true
+        ? held.customerName!.trim()
+        : held.id;
+    showSqToast(
+      context,
+      sw ? 'Kapu limehifadhiwa ($label)' : 'Saved cart ($label)',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     SqThemeScope.watch(context);
@@ -119,30 +137,12 @@ class SquareReviewSaleSheet extends StatelessWidget {
         child: Icon(SqIcons.overflow, size: 18, color: SqColors.ink),
       ),
       onSelected: (val) async {
-        if (val == 'save') {
-          final held = await SquareSaveTicketSheet.show(
-            context,
-            initialCustomerName: selectedCustomer,
-          );
-          if (held != null && context.mounted) {
-            onCustomerChanged?.call(null);
-            onDiscountChanged?.call(0, null);
-            onTaxExemptChanged?.call(false);
-            if (!embedded) Navigator.of(context).pop();
-            final label = held.customerName?.trim().isNotEmpty == true
-                ? held.customerName!.trim()
-                : held.id;
-            showSqToast(
-              context,
-              sw ? 'Tiketi imehifadhiwa ($label)' : 'Saved ticket ($label)',
-            );
-          }
-        } else if (val == 'clear') {
+        if (val == 'clear') {
           await store.clearCart();
           onCustomerChanged?.call(null);
           onDiscountChanged?.call(0, null);
           onTaxExemptChanged?.call(false);
-          if (context.mounted && !embedded) Navigator.of(context).pop();
+          if (context.mounted) Navigator.of(context).pop();
         }
       },
       itemBuilder: (_) => [
@@ -158,7 +158,7 @@ class SquareReviewSaleSheet extends StatelessWidget {
     );
 
     final canDiscount = store.hasPermission('Discounts');
-    final grossSubtotal = store.cartTotal + pendingAmount;
+    final grossSubtotal = store.cartTotal;
     final effectiveDiscount = canDiscount
         ? discountAmount.clamp(0.0, grossSubtotal).toDouble()
         : 0.0;
@@ -170,11 +170,10 @@ class SquareReviewSaleSheet extends StatelessWidget {
         if (inv.categoryData['taxExempt'] == true) inv.code,
     };
     final taxableSub = lines.fold<double>(0.0, (sum, l) {
-          final code = l.product.code ?? '';
-          if (code.isNotEmpty && exemptCodes.contains(code)) return sum;
-          return sum + l.totalPrice;
-        }) +
-        pendingAmount;
+      final code = l.product.code ?? '';
+      if (code.isNotEmpty && exemptCodes.contains(code)) return sum;
+      return sum + l.totalPrice;
+    });
     final taxableNet = (taxExempt || grossSubtotal <= 0)
         ? 0.0
         : netAfterDiscount * (taxableSub / grossSubtotal);
@@ -187,12 +186,9 @@ class SquareReviewSaleSheet extends StatelessWidget {
       top: false,
       child: Column(
         children: [
-          if (embedded)
-            SqTopBar(title: title, actions: [if (lines.isNotEmpty) actions])
-          else
-            SqModalHeader(title: title, trailing: actions),
+          SqModalHeader(title: title, trailing: actions),
           Expanded(
-            child: lines.isEmpty && pendingAmount <= 0
+            child: lines.isEmpty
                 ? Center(
                     child: Text(
                       sw ? 'Kapu liko tupu' : 'Your cart is empty',
@@ -353,17 +349,6 @@ class SquareReviewSaleSheet extends StatelessWidget {
                             );
                           },
                         ),
-                      if (pendingAmount > 0)
-                        SqRow(
-                          leading: const Icon(Icons.dialpad_outlined),
-                          title: sw
-                              ? 'Kiasi kwenye kikokotoo'
-                              : 'Keypad amount',
-                          trailing: Text(
-                            formatMoney(pendingAmount, currency),
-                            style: SqText.rowAmount,
-                          ),
-                        ),
                       if (onDiscountChanged != null && canDiscount)
                         SqRow(
                           minHeight: 50,
@@ -413,7 +398,7 @@ class SquareReviewSaleSheet extends StatelessWidget {
                     ],
                   ),
           ),
-          if (lines.isNotEmpty || pendingAmount > 0) ...[
+          if (lines.isNotEmpty) ...[
             Divider(height: 1, thickness: 1, color: SqColors.divider),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
@@ -483,50 +468,28 @@ class SquareReviewSaleSheet extends StatelessWidget {
                 ],
               ),
             ),
-            if (!embedded)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                child: Row(
-                  children: [
-                    SqSecondaryPillButton(
-                      label: sw ? 'Hifadhi' : 'Save basket',
-                      onPressed: () async {
-                        final held = await SquareSaveTicketSheet.show(
-                          context,
-                          initialCustomerName: selectedCustomer,
-                        );
-                        if (held != null && context.mounted) {
-                          onCustomerChanged?.call(null);
-                          onDiscountChanged?.call(0, null);
-                          onTaxExemptChanged?.call(false);
-                          Navigator.of(context).pop();
-                          final label =
-                              held.customerName?.trim().isNotEmpty == true
-                                  ? held.customerName!.trim()
-                                  : held.id;
-                          showSqToast(
-                            context,
-                            sw
-                                ? 'Tiketi imehifadhiwa ($label)'
-                                : 'Saved ticket ($label)',
-                          );
-                        }
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+              child: Row(
+                children: [
+                  SqSecondaryPillButton(
+                    label: sw ? 'Hifadhi kapu' : 'Save cart',
+                    onPressed: () => _saveCart(context, store, sw),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: SqPrimaryPillButton(
+                      label:
+                          '${sw ? 'Lipa' : 'Charge'} ${formatMoney(netDue, currency)}',
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        onCharge();
                       },
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SqPrimaryPillButton(
-                        label:
-                            '${sw ? 'Lipa' : 'Charge'} ${formatMoney(netDue, currency)}',
-                        onPressed: () {
-                          Navigator.of(context).pop();
-                          onCharge();
-                        },
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
+            ),
           ],
         ],
       ),

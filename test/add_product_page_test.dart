@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:aza_pos/service/pos_local_store.dart';
 import 'package:aza_pos/square_pos/core/square_core.dart';
 import 'package:aza_pos/square_pos/items/square_item_editor_screen.dart';
+import 'package:aza_pos/ui/models/product_item.dart';
 import 'package:aza_pos/ui/products/inventory_product_item.dart';
 import 'support/memory_pos_database.dart';
 import 'support/ui_test_fonts.dart';
@@ -129,34 +130,24 @@ void main() {
       'Cooking Oil',
     );
 
-    // Open dedicated supporting Item Options screen
-    await tester.tap(find.text('More options'));
-    await tester.pumpAndSettle();
-    expect(find.text('Item options'), findsOneWidget);
-
-    await tester.tap(find.text('Measured'));
-    await tester.pumpAndSettle();
-
-    final advScroll = find
-        .byWidgetPredicate(
-          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-        )
-        .first;
+    // Unit is directly pickable right on the main screen for normal dukas
     await tester.scrollUntilVisible(
       find.text('Unit'),
       200,
-      scrollable: advScroll,
+      scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.text('Unit'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('L').last);
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(
-      find.text('Bought in bulk pack?'),
-      -200,
-      scrollable: advScroll,
-    );
+    // Supporting More options screen stays clean and handles bulk pack sync
+    await tester.tap(find.text('More options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Barcode (optional)'), findsOneWidget);
+    expect(find.text('Show on Aza Market (Online Store)'), findsNothing);
+    expect(find.text('Pin to Checkout Favorites'), findsNothing);
+
     await tester.tap(find.text('Bought in bulk pack?'));
     await tester.pumpAndSettle();
 
@@ -246,6 +237,118 @@ void main() {
     expect(find.text('Stock on hand'), findsNothing);
     expect(find.text('Expiry date'), findsNothing);
     expect(find.text('More options'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Duplicate item names are blocked in editor and store',
+      (WidgetTester tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final db = MemoryPosLocalDatabase();
+    final store = PosLocalStore(database: db);
+    addTearDown(() async {
+      store.dispose();
+      await db.close();
+    });
+
+    await tester.runAsync(() async {
+      await store.addProduct(
+        const InventoryProductItem(
+          code: 'P001',
+          name: 'Coca-Cola 500ml',
+          category: 'Drinks',
+          purchasePrice: 800,
+          sellingPrice: 1000,
+          stockCount: 12,
+          stockState: InventoryStockState.inStock,
+          artType: ProductArtType.coke,
+        ),
+      );
+      await store.addProduct(
+        const InventoryProductItem(
+          code: 'P002',
+          name: 'Sugar 1Kg',
+          category: 'Food',
+          purchasePrice: 2500,
+          sellingPrice: 3200,
+          stockCount: 10,
+          stockState: InventoryStockState.inStock,
+          artType: ProductArtType.coke,
+        ),
+      );
+    });
+
+    // Store rejects duplicate name on addProduct & renaming to another product's name
+    await expectLater(
+      store.addProduct(
+        const InventoryProductItem(
+          code: 'P003',
+          name: '  coca-cola   500ml ',
+          category: 'Drinks',
+          purchasePrice: 800,
+          sellingPrice: 1000,
+          stockCount: 5,
+          stockState: InventoryStockState.inStock,
+          artType: ProductArtType.coke,
+        ),
+      ),
+      throwsStateError,
+    );
+    await expectLater(
+      store.updateProduct(
+        store.inventory
+            .firstWhere((i) => i.code == 'P002')
+            .copyWith(name: 'coca-cola 500ml'),
+      ),
+      throwsStateError,
+    );
+
+    // Editor form blocks duplicate name with inline validation message
+    InventoryProductItem? saved;
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: store,
+        child: MaterialApp(
+          theme: buildSquareTheme(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () async {
+                    saved =
+                        await Navigator.of(context).push<InventoryProductItem>(
+                      MaterialPageRoute<InventoryProductItem>(
+                        builder: (_) =>
+                            const SquareItemEditorScreen(nextCode: 'P003'),
+                      ),
+                    );
+                  },
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Item name *'),
+      'coca-cola 500ml',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Selling price *'),
+      '1200',
+    );
+    await tester.tap(find.text('Save item'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('"Coca-Cola 500ml" already exists'), findsOneWidget);
+    expect(saved, isNull);
     expect(tester.takeException(), isNull);
   });
 }

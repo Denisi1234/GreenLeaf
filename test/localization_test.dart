@@ -11,13 +11,13 @@ import 'package:aza_pos/l10n/generated/sw_catalog.g.dart';
 import 'package:aza_pos/service/pos_local_store.dart';
 import 'package:aza_pos/service/pos_order_models.dart';
 import 'package:aza_pos/service/receipt_settings.dart';
-import 'package:aza_pos/square_pos/checkout/square_checkout_screen.dart';
 import 'package:aza_pos/square_pos/core/square_core.dart';
 import 'package:aza_pos/square_pos/more/square_more_screen.dart';
 import 'package:aza_pos/square_pos/payment/square_tender_screen.dart';
 import 'package:aza_pos/square_pos/receipt/square_receipt_preview_screen.dart';
 import 'package:aza_pos/square_pos/receipt/square_receipt_screen.dart';
 import 'package:aza_pos/square_pos/reports/square_reports_hub_screen.dart';
+import 'package:aza_pos/square_pos/simple/square_simple_sheet_screen.dart';
 import 'package:aza_pos/ui/models/product_item.dart';
 import 'package:aza_pos/ui/receipt/receipt_document.dart';
 import 'package:aza_pos/ui/receipt/receipt_pdf_service.dart';
@@ -162,25 +162,25 @@ void main() {
     expect(bytes.length, greaterThan(1000));
   });
 
-  testWidgets('switching languages updates SquareCheckoutScreen immediately',
+  testWidgets('switching languages updates SquareSimpleSheetScreen immediately',
       (tester) async {
     final store = _LanguageStore();
     await tester.runAsync(() => store.setLanguageCode('en'));
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    await tester.pumpWidget(_app(store, const SquareCheckoutScreen()));
+    await tester.pumpWidget(_app(store, const SquareSimpleSheetScreen()));
     await tester.pumpAndSettle();
-    expect(find.text('Keypad'), findsOneWidget);
+    expect(find.text('Add item'), findsOneWidget);
 
     await tester.runAsync(() => store.setLanguageCode('sw-TZ'));
     await tester.pumpAndSettle();
-    expect(find.text('Kikokotoo'), findsOneWidget);
-    expect(find.text('Keypad'), findsNothing);
+    expect(find.text('Ongeza bidhaa'), findsOneWidget);
+    expect(find.text('Add item'), findsNothing);
 
     await tester.runAsync(() => store.setLanguageCode('en-US'));
     await tester.pumpAndSettle();
-    expect(find.text('Keypad'), findsOneWidget);
+    expect(find.text('Add item'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());
@@ -189,7 +189,7 @@ void main() {
 
   for (final language in ['en', 'sw']) {
     final pages = <String, Widget Function()>{
-      'checkout': () => const SquareCheckoutScreen(),
+      'excel pos': () => const SquareSimpleSheetScreen(),
       'tender': () => const SquareTenderScreen(items: []),
       'more': () => const SquareMoreScreen(),
       'reports hub': () => const SquareReportsHubScreen(),

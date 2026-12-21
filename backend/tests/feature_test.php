@@ -226,8 +226,6 @@ $genericResources = [
     'journal-entries' => ['id' => 'GEN-journal-entries', 'date' => '2026-11-24'],
     'fixed-assets' => ['id' => 'GEN-fixed-assets', 'name' => 'Fridge', 'cost' => 900],
     'bank-transactions' => ['id' => 'GEN-bank-transactions', 'bank' => 'NMB', 'amount' => 300],
-    'recovery-sessions' => ['id' => 'GEN-recovery-sessions', 'state' => 'open'],
-    'learning-rules' => ['id' => 'GEN-learning-rules', 'rule' => 'x'],
 ];
 foreach ($genericResources as $resource => $payload) {
     callApi('POST', $resource, $payload, $tokenA);
@@ -304,8 +302,6 @@ rejected(403, fn () => callApi('GET', 'suppliers', [], $cashier), 'Cashier canno
 rejected(403, fn () => callApi('GET', 'accounts', [], $cashier), 'Cashier cannot read accounting.');
 rejected(403, fn () => callApi('GET', 'audit-logs', [], $cashier), 'Cashier cannot read audit logs.');
 rejected(403, fn () => callApi('GET', 'expenses', [], $cashier), 'Cashier cannot read expenses.');
-rejected(403, fn () => callApi('GET', 'notifications', [], $cashier), 'Cashier cannot read notifications.');
-rejected(403, fn () => callApi('POST', 'notifications/send', ['title' => 'T', 'message' => 'M'], $cashier), 'Cashier cannot send notifications.');
 rejected(403, fn () => callApi('POST', 'uploads', ['content' => ''], $cashier), 'Cashier cannot upload images.');
 check(is_array(callApi('GET', 'register-shifts', [], $cashier)['data']), 'Cashier can read shift records.');
 check((callApi('GET', 'profile', [], $cashier)['data'][0]['store_name'] ?? 'Shop A') !== '', 'Cashier can read the store profile.');
@@ -392,12 +388,8 @@ foreach (callApi('GET', 'customers', [], $tokenA)['data'] as $c) {
 check(abs((float) $gemmaAfter['debit_balance']) < 0.001, 'Voiding a credit sale reverses the debt.');
 rejected(404, fn () => callApi('POST', 'orders/NOPE/void', [], $tokenA), 'Voiding a missing sale returns 404.');
 
-// Orders listing + summary
+// Orders listing
 check(count(callApi('GET', 'orders', [], $tokenA)['data']) >= 5, 'Completed orders are listed.');
-$summary = callApi('GET', 'reports/summary', [], $tokenA)['data'];
-check(isset($summary['sales'], $summary['revenue'], $summary['expenses']), 'Reports summary exposes sales, revenue and expenses.');
-callApi('POST', 'expenses', ['title' => 'Transport', 'amount' => 5], $tokenA);
-check((float) callApi('GET', 'reports/summary', [], $tokenA)['data']['expenses'] === 5.0, 'Expenses feed the summary.');
 
 // ---------------------------------------------------------------------------
 section('multi-store branches');
@@ -429,17 +421,6 @@ check(callApi('POST', 'uploads', ['content' => $png], $tokenA)['data']['id'] ===
 rejected(422, fn () => callApi('POST', 'uploads', ['content' => base64_encode('not an image')], $tokenA), 'Non-image upload rejected.');
 $uploadB = callApi('POST', 'uploads', ['content' => $png], $tokenB)['data'];
 rejected(404, fn () => callApi('GET', 'uploads/' . $uploadB['id'], [], $tokenA), 'Cross-shop image access denied.');
-
-// ---------------------------------------------------------------------------
-section('notifications');
-// ---------------------------------------------------------------------------
-rejected(422, fn () => callApi('POST', 'notifications/device-token', [], $tokenA), 'Device token requires a value.');
-check(callApi('POST', 'notifications/device-token', ['token' => 'dev-owner-a', 'platform' => 'android'], $tokenA)['data']['registered'] === true, 'Device token registered.');
-check(callApi('POST', 'notifications/device-token', ['token' => 'dev-cashier', 'platform' => 'android'], $cashier)['data']['registered'] === true, 'Any signed-in user may register a device.');
-rejected(422, fn () => callApi('POST', 'notifications/send', ['title' => '', 'message' => 'M'], $tokenA), 'Notification requires a title.');
-$sent = callApi('POST', 'notifications/send', ['title' => 'Hi', 'message' => 'There'], $tokenA)['data'];
-check(($sent['delivered_to_tokens'] ?? 0) >= 1, 'Notification dispatches to registered devices.');
-check(count(callApi('GET', 'notifications', [], $tokenA)['data']) >= 1, 'Sent notifications are listed.');
 
 // ---------------------------------------------------------------------------
 section('OTP & password reset');

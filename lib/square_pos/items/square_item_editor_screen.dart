@@ -49,7 +49,6 @@ class _SquareItemEditorScreenState extends State<SquareItemEditorScreen> {
   bool _allowFractional = false;
   bool _trackStock = true;
   bool _stockManuallyEdited = false;
-  bool _pinFavorite = false;
   bool _listedOnline = true;
   bool _trackExpiry = false;
   DateTime? _expiryDate;
@@ -110,7 +109,6 @@ class _SquareItemEditorScreenState extends State<SquareItemEditorScreen> {
     _stockManuallyEdited = e != null;
     _imagePath = e?.imagePath;
 
-    _pinFavorite = e != null && store.isFavoriteProduct(e.code);
     final found = <String>{
       'General',
       ...preset.categories(sw),
@@ -206,6 +204,69 @@ class _SquareItemEditorScreenState extends State<SquareItemEditorScreen> {
     } catch (_) {
       if (mounted) setState(() => _imagePath = picked.path);
     }
+  }
+
+  static const List<String> _quickUnits = <String>[
+    'Pcs',
+    'Kg',
+    'g',
+    'L',
+    'mL',
+    'm',
+    'Box',
+    'Pack',
+  ];
+
+  Future<void> _pickUnit(bool sw) async {
+    final preset = context.read<PosLocalStore>().businessPreset;
+    final units = <String>{
+      ...preset.preferredUnits,
+      ..._quickUnits,
+      if (_unit.trim().isNotEmpty) _unit.trim(),
+    }.toList();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: SqColors.surface,
+      builder: (sheetCtx) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SqModalHeader(title: sw ? 'Kipimo' : 'Unit'),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (var i = 0; i < units.length; i++)
+                    SqRow(
+                      title: units[i],
+                      showDivider: i < units.length - 1,
+                      trailing: _unit == units[i]
+                          ? Icon(SqIcons.check, size: 20, color: SqColors.ink)
+                          : null,
+                      onTap: () {
+                        final u = units[i];
+                        final isWhole =
+                            u == 'Pcs' || u == 'Box' || u == 'Pack';
+                        setState(() {
+                          _unit = u;
+                          _allowFractional = !isWhole;
+                          _sellingMode = isWhole
+                              ? ProductSellingMode.unit
+                              : ProductSellingMode.measured;
+                        });
+                        Navigator.of(sheetCtx).pop();
+                      },
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _pickCategory(bool sw) async {
@@ -312,7 +373,6 @@ class _SquareItemEditorScreenState extends State<SquareItemEditorScreen> {
             allowFractional: _allowFractional,
             trackStock: _trackStock,
             listedOnline: _listedOnline,
-            pinFavorite: _pinFavorite,
             trackExpiry: _trackExpiry,
             expiryDate: _expiryDate,
             expiryAlertDays: _expiryAlertDays,
@@ -335,7 +395,6 @@ class _SquareItemEditorScreenState extends State<SquareItemEditorScreen> {
       _allowFractional = res.allowFractional;
       _trackStock = res.trackStock;
       _listedOnline = res.listedOnline;
-      _pinFavorite = res.pinFavorite;
       _trackExpiry = res.trackExpiry;
       _expiryDate = res.expiryDate;
       _expiryAlertDays = res.expiryAlertDays;
@@ -359,32 +418,19 @@ class _SquareItemEditorScreenState extends State<SquareItemEditorScreen> {
 
   String _moreOptionsSummary(bool sw) {
     final parts = <String>[];
-    if (_sellingMode == ProductSellingMode.measured) {
-      parts.add(sw ? 'Kwa $_unit' : 'Measured ($_unit)');
-    } else if (_sellingMode == ProductSellingMode.amount) {
-      parts.add(sw ? 'Kwa pesa' : 'By amount');
-    } else if (_unit != 'Pcs') {
-      parts.add(_unit);
-    }
     if (_code.trim().isNotEmpty && _code.trim() != widget.nextCode) {
       parts.add(_code.trim());
     }
     if (!_trackStock) {
-      parts.add(sw ? 'Bila stoo' : 'No stock limit');
+      parts.add(sw ? 'Bila hesabu ya stoo' : 'No stock tracking');
     }
     if (_trackExpiry && _expiryDate != null) {
       parts.add('Exp ${DateFormat('MMM y').format(_expiryDate!)}');
     }
-    if (!_listedOnline) {
-      parts.add(sw ? 'Imefichwa mtandaoni' : 'Hidden online');
-    }
-    if (_pinFavorite) {
-      parts.add(sw ? 'Kipendwa' : 'Favorite');
-    }
     if (parts.isEmpty) {
       return sw
-          ? 'Barcode, vipimo, jumla, muda wa matumizi na mtandaoni'
-          : 'Barcode, units, bulk pack, expiry & online store';
+          ? 'Barcode, hesabu ya stoo na tarehe ya kuisha'
+          : 'Barcode, pack cost, stock & expiry';
     }
     return parts.join(' · ');
   }
@@ -531,10 +577,6 @@ class _SquareItemEditorScreenState extends State<SquareItemEditorScreen> {
       categoryData: nextCategoryData,
     );
 
-    final wasFav = store.isFavoriteProduct(savedCode);
-    if (_pinFavorite != wasFav) {
-      store.toggleFavoriteProduct(savedCode);
-    }
     Navigator.of(context).pop(item);
   }
 
@@ -645,9 +687,24 @@ class _SquareItemEditorScreenState extends State<SquareItemEditorScreen> {
                                       sw ? 'Jina la bidhaa *' : 'Item name *',
                                   hintText: _namePlaceholder(preset.id, sw),
                                 ),
-                                validator: (v) => (v ?? '').trim().isEmpty
-                                    ? (sw ? 'Weka jina' : 'Name is required')
-                                    : null,
+                                validator: (v) {
+                                  final trimmed = (v ?? '').trim();
+                                  if (trimmed.isEmpty) {
+                                    return sw ? 'Weka jina' : 'Name is required';
+                                  }
+                                  final dup = context
+                                      .read<PosLocalStore>()
+                                      .findProductByName(
+                                        trimmed,
+                                        excludeCode: widget.existing?.code,
+                                      );
+                                  if (dup != null) {
+                                    return sw
+                                        ? 'Bidhaa "${dup.name}" tayari ipo'
+                                        : '"${dup.name}" already exists';
+                                  }
+                                  return null;
+                                },
                               ),
                             ),
                           ],
@@ -841,7 +898,19 @@ class _SquareItemEditorScreenState extends State<SquareItemEditorScreen> {
 
                   Divider(height: 1, thickness: 1, color: SqColors.hairline),
 
-                  // 4. Clean 1-tap Category selector
+                  // 4. Clean 1-tap Unit & Category selectors
+                  if (!isAmountMode)
+                    SqRow(
+                      leading: Icon(
+                        Icons.straighten_outlined,
+                        size: 20,
+                        color: SqColors.ink,
+                      ),
+                      title: sw ? 'Kipimo' : 'Unit',
+                      trailing: Text(_unit, style: SqText.rowSubtitle),
+                      showChevron: true,
+                      onTap: () => _pickUnit(sw),
+                    ),
                   SqRow(
                     leading: Icon(
                       Icons.folder_outlined,

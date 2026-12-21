@@ -11,7 +11,6 @@ import '../../service/report_pdf/report_pdf_layout.dart';
 import '../../ui/reports/pos_report_catalog.dart';
 import '../../utils/currency_formatter.dart';
 import '../core/square_core.dart';
-import '../more/square_cash_drawer_screen.dart';
 import '../transactions/square_transactions_screen.dart';
 import 'square_report_export.dart';
 import 'square_report_viewer_screen.dart';
@@ -26,7 +25,9 @@ import 'square_sales_analytics.dart';
 /// - `DAILY / HOURLY GROSS SALES` current vs previous interactive monochrome bar chart
 /// - Compact `REPORTS` section linking directly to All Reports hub
 class SquareReportsScreen extends StatefulWidget {
-  const SquareReportsScreen({super.key});
+  const SquareReportsScreen({super.key, this.showBack = false});
+
+  final bool showBack;
 
   @override
   State<SquareReportsScreen> createState() => _SquareReportsScreenState();
@@ -480,6 +481,7 @@ class _SquareReportsScreenState extends State<SquareReportsScreen> {
         // 1. Real Square Sales Report Header (`Sales` left | filter + calendar + export right)
         SqTopBar(
           title: sw ? 'Mauzo' : 'Sales',
+          showBack: widget.showBack,
           showDivider: false,
           actions: [
             if (canReports) ...[
@@ -600,6 +602,7 @@ class _SquareReportsScreenState extends State<SquareReportsScreen> {
                 ),
                 _SalesOverviewGrid(
                   snapshot: snapshot,
+                  productCount: store.inventory.length,
                   currency: currency,
                   sw: sw,
                 ),
@@ -670,13 +673,6 @@ class _SquareReportsScreenState extends State<SquareReportsScreen> {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => const SquareReportsHubScreen(),
-                      ),
-                    );
-                  },
-                  onCashDrawer: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SquareCashDrawerScreen(),
                       ),
                     );
                   },
@@ -756,42 +752,78 @@ class _RestrictedReportsBody extends StatelessWidget {
   }
 }
 
-/// Exact Square `SALES OVERVIEW` 3x2 hairline metric grid matching 08_reports_dashboard.png.
+/// Clean 3x2 hairline overview showing Total sales, Profit, Sales count,
+/// Average sale, Products & stock alert, and Expenses.
 class _SalesOverviewGrid extends StatelessWidget {
   const _SalesOverviewGrid({
     required this.snapshot,
+    required this.productCount,
     required this.currency,
     required this.sw,
   });
 
   final SquareSalesSnapshot snapshot;
+  final int productCount;
   final String currency;
   final bool sw;
 
   @override
   Widget build(BuildContext context) {
+    var knownProfit = 0.0;
+    var hasKnown = false;
+    for (final order in snapshot.activeOrders) {
+      final p = SquareSalesSnapshot.orderKnownProfit(order);
+      if (p != null) {
+        knownProfit += p;
+        hasKnown = true;
+      }
+    }
+    final profit = snapshot.hasCompleteCost && snapshot.costOfGoods > 0
+        ? snapshot.grossProfit
+        : (hasKnown ? knownProfit : 0.0);
+    final profitSub = snapshot.netSales.current > 0 && profit != 0
+        ? '${((profit / snapshot.netSales.current) * 100).toStringAsFixed(0)}% ${sw ? 'faida' : 'margin'}'
+        : (sw ? 'Kutoka kwa gharama ya bidhaa' : 'From item cost');
+    final profitColor = profit > 0
+        ? SqColors.positiveFg
+        : (profit < 0 ? SqColors.negativeFg : SqColors.inkMuted);
+
+    final lowOrOut = snapshot.lowStockCount + snapshot.outOfStockCount;
+    final stockSub = productCount == 0
+        ? (sw ? 'Hakuna bidhaa bado' : 'No products yet')
+        : (lowOrOut > 0
+            ? (sw ? '$lowOrOut stoo iko chini' : '$lowOrOut low stock')
+            : (sw ? 'Zote zipo stoo' : 'All in stock'));
+    final stockColor = productCount == 0
+        ? SqColors.inkMuted
+        : (lowOrOut > 0 ? SqColors.warningFg : SqColors.positiveFg);
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         children: [
           _OverviewPairRow(
             left: _OverviewCell(
-              label: sw ? 'Mauzo ghafi' : 'Gross sales',
-              value: formatMoney(snapshot.grossSales.current, currency),
-              metric: snapshot.grossSales,
+              label: sw ? 'Mauzo' : 'Total sales',
+              value: formatMoney(snapshot.netSales.current, currency),
+              metric: snapshot.netSales,
               currency: currency,
             ),
             right: _OverviewCell(
-              label: sw ? 'Mauzo halisi' : 'Net sales',
-              value: formatMoney(snapshot.netSales.current, currency),
-              metric: snapshot.netSales,
+              label: sw ? 'Faida' : 'Profit',
+              value: formatMoney(profit, currency),
+              valueColor: profit > 0
+                  ? SqColors.positiveFg
+                  : (profit < 0 ? SqColors.negativeFg : null),
+              subtitleText: profitSub,
+              subtitleColor: profit == 0 ? SqColors.inkMuted : profitColor,
               currency: currency,
             ),
           ),
           Divider(height: 1, thickness: 1, color: SqColors.hairline),
           _OverviewPairRow(
             left: _OverviewCell(
-              label: sw ? 'Mauzo' : 'Sales',
+              label: sw ? 'Idadi ya mauzo' : 'Sales',
               value: snapshot.salesCount.current.toStringAsFixed(0),
               metric: snapshot.salesCount,
               currency: currency,
@@ -807,15 +839,16 @@ class _SalesOverviewGrid extends StatelessWidget {
           Divider(height: 1, thickness: 1, color: SqColors.hairline),
           _OverviewPairRow(
             left: _OverviewCell(
-              label: sw ? 'Marejesho' : 'Refunds',
-              value: formatMoney(snapshot.refunds.current, currency),
-              metric: snapshot.refunds,
+              label: sw ? 'Bidhaa' : 'Products',
+              value: '$productCount',
+              subtitleText: stockSub,
+              subtitleColor: stockColor,
               currency: currency,
             ),
             right: _OverviewCell(
-              label: sw ? 'Punguzo' : 'Discounts',
-              value: formatMoney(snapshot.discounts.current, currency),
-              metric: snapshot.discounts,
+              label: sw ? 'Matumizi' : 'Expenses',
+              value: formatMoney(snapshot.expenses.current, currency),
+              metric: snapshot.expenses,
               currency: currency,
             ),
           ),
@@ -848,35 +881,44 @@ class _OverviewCell extends StatelessWidget {
   const _OverviewCell({
     required this.label,
     required this.value,
-    required this.metric,
+    this.metric,
     required this.currency,
     this.isCount = false,
+    this.valueColor,
+    this.subtitleText,
+    this.subtitleColor,
   });
 
   final String label;
   final String value;
-  final SqSalesMetric metric;
+  final SqSalesMetric? metric;
   final String currency;
   final bool isCount;
+  final Color? valueColor;
+  final String? subtitleText;
+  final Color? subtitleColor;
 
   @override
   Widget build(BuildContext context) {
     final String deltaText;
     final Color deltaColor;
-    if (metric.isNeutral) {
+    if (subtitleText != null) {
+      deltaText = subtitleText!;
+      deltaColor = subtitleColor ?? SqColors.inkMuted;
+    } else if (metric == null || metric!.isNeutral) {
       deltaText = '0%';
       deltaColor = SqColors.inkMuted;
     } else {
-      final sign = metric.delta >= 0 ? '+' : '−';
+      final m = metric!;
+      final sign = m.delta >= 0 ? '+' : '−';
       final mag = isCount
-          ? metric.delta.abs().toStringAsFixed(0)
-          : formatMoney(metric.delta.abs(), currency);
-      final pct = metric.deltaPercent;
+          ? m.delta.abs().toStringAsFixed(0)
+          : formatMoney(m.delta.abs(), currency);
+      final pct = m.deltaPercent;
       deltaText = pct == null
           ? '$sign$mag'
           : '$sign$mag (${pct >= 0 ? '+' : ''}${pct.toStringAsFixed(1)}%)';
-      deltaColor =
-          metric.isFavorable ? SqColors.positiveFg : SqColors.negativeFg;
+      deltaColor = m.isFavorable ? SqColors.positiveFg : SqColors.negativeFg;
     }
 
     return Padding(
@@ -892,6 +934,7 @@ class _OverviewCell extends StatelessWidget {
               style: SqText.kpiValue.copyWith(
                 fontSize: 21,
                 fontWeight: FontWeight.w700,
+                color: valueColor ?? SqColors.ink,
               ),
             ),
           ),
@@ -900,7 +943,7 @@ class _OverviewCell extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: SqText.rowSubtitle.copyWith(fontSize: 13),
+            style: SqText.rowSubtitle.copyWith(fontSize: 14),
           ),
           const SizedBox(height: 4),
           Text(
@@ -908,7 +951,7 @@ class _OverviewCell extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: SqText.caption.copyWith(
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: FontWeight.w600,
               color: deltaColor,
             ),
@@ -1229,14 +1272,12 @@ class _TabletReportsRail extends StatelessWidget {
     required this.sw,
     required this.onItemSales,
     required this.onAllReports,
-    required this.onCashDrawer,
     required this.onDrawerHistory,
   });
 
   final bool sw;
   final VoidCallback onItemSales;
   final VoidCallback onAllReports;
-  final VoidCallback onCashDrawer;
   final VoidCallback onDrawerHistory;
 
   @override
@@ -1272,11 +1313,6 @@ class _TabletReportsRail extends StatelessWidget {
               label: sw ? 'Ripoti zote' : 'All Reports',
               icon: Icons.folder_copy_outlined,
               onTap: onAllReports,
-            ),
-            _RailItem(
-              label: sw ? 'Droo ya fedha' : 'Cash Drawer',
-              icon: SqIcons.register,
-              onTap: onCashDrawer,
             ),
             _RailItem(
               label: sw ? 'Historia ya zamu' : 'Drawer History',
@@ -1335,7 +1371,7 @@ class _RailItem extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: SqText.rowTitle.copyWith(
-                      fontSize: 13.5,
+                      fontSize: 14.5,
                       fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                       color: active ? SqColors.ink : SqColors.inkSecondary,
                     ),

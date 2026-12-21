@@ -5,9 +5,9 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:aza_pos/service/pos_local_store.dart';
 import 'package:aza_pos/service/pos_order_models.dart';
 import 'package:aza_pos/service/supplier_model.dart';
-import 'package:aza_pos/square_pos/checkout/square_checkout_screen.dart';
 import 'package:aza_pos/square_pos/checkout/square_measurement_sheet.dart';
 import 'package:aza_pos/square_pos/core/square_core.dart';
+import 'package:aza_pos/square_pos/simple/square_simple_sheet_screen.dart';
 import 'package:aza_pos/ui/models/product_item.dart';
 import 'package:aza_pos/ui/products/inventory_product_item.dart';
 import 'package:aza_pos/ui/receipt/receipt_document.dart';
@@ -281,7 +281,7 @@ void main() {
   });
 
   testWidgets(
-      'SquareCheckoutScreen keeps single-tap for Pcs and opens SquareMeasurementSheet for measured items',
+      'SquareSimpleSheetScreen keeps single-tap for Pcs and opens SquareMeasurementSheet for measured items',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -329,14 +329,10 @@ void main() {
         value: testStore,
         child: MaterialApp(
           theme: buildSquareTheme(),
-          home: const SquareCheckoutScreen(),
+          home: const SquareSimpleSheetScreen(),
         ),
       ),
     );
-    await tester.pumpAndSettle();
-
-    // Switch from Keypad to Library tab
-    await tester.tap(find.text('Library'));
     await tester.pumpAndSettle();
 
     // Tapping a standard Pcs item adds 1 directly with no sheet popup.
@@ -498,7 +494,7 @@ void main() {
     );
   });
 
-  testWidgets('SquareCheckoutScreen opens SquareAmountSaleSheet for amount items',
+  testWidgets('SquareSimpleSheetScreen opens SquareAmountSaleSheet for amount items',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -533,13 +529,10 @@ void main() {
         value: testStore,
         child: MaterialApp(
           theme: buildSquareTheme(),
-          home: const SquareCheckoutScreen(),
+          home: const SquareSimpleSheetScreen(),
         ),
       ),
     );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Library'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Pipi'));

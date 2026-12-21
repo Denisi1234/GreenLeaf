@@ -164,20 +164,23 @@ class _SquareLoginScreenState extends State<SquareLoginScreen> {
                                 ? null
                                 : () =>
                                     store.setLanguageCode(sw ? 'en' : 'sw'),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 7),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.language_rounded,
-                                      size: 15, color: SqColors.ink),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    sw ? 'SW' : 'EN',
-                                    style: SqText.label.copyWith(fontSize: 12.5),
-                                  ),
-                                ],
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 40),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 8),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.language_rounded,
+                                        size: 17, color: SqColors.ink),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      sw ? 'SW' : 'EN',
+                                      style: SqText.label.copyWith(fontSize: 14),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),

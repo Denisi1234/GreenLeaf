@@ -276,7 +276,7 @@ class _SquareReceiptScreenState extends State<SquareReceiptScreen> {
                             children: [
                               Expanded(
                                 child: SqOutlinedActionButton(
-                                  height: 42,
+                                  height: 44,
                                   label: 'WhatsApp',
                                   onPressed: () => _sendWhatsApp(
                                     context,
@@ -289,7 +289,7 @@ class _SquareReceiptScreenState extends State<SquareReceiptScreen> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: SqOutlinedActionButton(
-                                  height: 42,
+                                  height: 44,
                                   label: 'SMS',
                                   onPressed: () =>
                                       _sendSms(context, store, receipt, sw),
@@ -298,7 +298,7 @@ class _SquareReceiptScreenState extends State<SquareReceiptScreen> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: SqOutlinedActionButton(
-                                  height: 42,
+                                  height: 44,
                                   label: sw ? 'Nakili' : 'Copy',
                                   onPressed: () =>
                                       _copyText(context, receipt, sw),
@@ -308,19 +308,22 @@ class _SquareReceiptScreenState extends State<SquareReceiptScreen> {
                           ),
                           const SizedBox(height: 12),
                           TextButton(
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(88, 44),
+                            ),
                             onPressed: () => _newSale(context),
                             child: Text(
                               sw ? 'Bila risiti' : 'No Receipt',
                               style: SqText.button.copyWith(
                                 fontSize: 15,
-                                color: SqColors.inkMuted,
+                                color: SqColors.inkSecondary,
                               ),
                             ),
                           ),
                           const SizedBox(height: 22),
                           Text(
                             '${order.receiptNo} · ${order.date} ${order.time}',
-                            style: SqText.rowSubtitle.copyWith(fontSize: 12),
+                            style: SqText.rowSubtitle.copyWith(fontSize: 13),
                           ),
                         ],
                       ),

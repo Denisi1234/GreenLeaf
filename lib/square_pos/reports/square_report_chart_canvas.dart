@@ -431,13 +431,13 @@ class _FullBarChart extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.clip,
                                   style: SqText.caption.copyWith(
-                                    fontSize: 10,
+                                    fontSize: 12,
                                     fontWeight: isSelected
                                         ? FontWeight.w700
                                         : FontWeight.w500,
                                     color: isSelected
                                         ? SqColors.accentBlue
-                                        : SqColors.inkMuted,
+                                        : SqColors.inkSecondary,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
@@ -464,21 +464,21 @@ class _FullBarChart extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      SizedBox(
-                        height: 18,
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 20),
                         child: Text(
                           shortLabel(points[i].label),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
                           style: SqText.caption.copyWith(
-                            fontSize: 10.5,
+                            fontSize: 12,
                             fontWeight: selectedIndex == i
                                 ? FontWeight.w700
                                 : FontWeight.w500,
                             color: selectedIndex == i
                                 ? SqColors.ink
-                                : SqColors.inkMuted,
+                                : SqColors.inkSecondary,
                           ),
                         ),
                       ),
@@ -623,15 +623,15 @@ class _FullLineAreaChart extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  SizedBox(
-                    height: 16,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 18),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         for (final idx in labelIndices)
                           Text(
                             shortLabel(points[idx].label),
-                            style: SqText.caption.copyWith(fontSize: 10.5),
+                            style: SqText.caption.copyWith(fontSize: 12),
                           ),
                       ],
                     ),

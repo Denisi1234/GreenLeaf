@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../service/pos_local_store.dart';
 import '../core/square_core.dart';
-import '../shell/square_app_shell.dart';
+import '../simple/square_simple_sheet_screen.dart';
 import 'square_auth_flows.dart';
 import 'square_login_screen.dart';
 import 'square_onboarding_wizard.dart';
@@ -115,6 +115,6 @@ class _SquareAuthGateState extends State<SquareAuthGate> {
       );
     }
 
-    return const SquareAppShell();
+    return const SquareSimpleSheetScreen();
   }
 }

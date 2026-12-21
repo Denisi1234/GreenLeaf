@@ -7,7 +7,7 @@ declare(strict_types=1);
  * - Real customer accounts (`marketplace_customers` & `marketplace_customer_tokens`)
  * - Create Account, Sign In, Sign Out, Change Password & SMS OTP Password Reset
  * - Synced profile, delivery addresses, saved favorites & live customer order history
- * - Public catalog discovery, incoming order queue with Aza POS push notifications,
+ * - Public catalog discovery, incoming customer orders,
  *   price alerts, and verified reviews
  */
 final class MarketplaceService
@@ -16,7 +16,6 @@ final class MarketplaceService
 
     public function __construct(
         private Database $db,
-        private NotificationService $notifications,
         private ?SmsService $sms = null,
         private array $config = []
     ) {
@@ -689,39 +688,6 @@ final class MarketplaceService
         ];
     }
 
-    public function listMerchantOrders(string $storeId): array
-    {
-        $rows = $this->db->rows(
-            'SELECT * FROM marketplace_orders WHERE store_id = ? ORDER BY created_at DESC LIMIT 100',
-            [$storeId]
-        );
-        $orders = [];
-        foreach ($rows as $row) {
-            $items = json_decode((string) ($row['items_json'] ?? '[]'), true);
-            if (!is_array($items)) {
-                $items = [];
-            }
-            $orders[] = [
-                'id' => (string) $row['id'],
-                'store_id' => (string) $row['store_id'],
-                'customer_phone' => (string) $row['customer_phone'],
-                'customer_name' => (string) $row['customer_name'],
-                'fulfilment' => (string) $row['fulfilment'],
-                'payment_method' => (string) $row['payment_method'],
-                'delivery_address' => (string) ($row['delivery_address'] ?? ''),
-                'status' => (string) $row['status'],
-                'subtotal_tzs' => (int) round(((int) $row['subtotal_cents']) / 100),
-                'delivery_fee_tzs' => (int) round(((int) $row['delivery_fee_cents']) / 100),
-                'total_tzs' => (int) round(((int) $row['total_cents']) / 100),
-                'items' => $items,
-                'akaunting_sync_status' => (string) ($row['akaunting_sync_status'] ?? 'pending'),
-                'created_at' => (string) $row['created_at'],
-                'updated_at' => (string) $row['updated_at'],
-            ];
-        }
-        return ['data' => ['orders' => $orders, 'server_time' => gmdate('c')]];
-    }
-
     public function createOrder(array $body, string $token = ''): array
     {
         $customer = $this->tryAuthenticateCustomer($token);
@@ -782,18 +748,6 @@ final class MarketplaceService
             ]
         );
 
-        // Push instant alert into the shop's Aza POS notification queue
-        try {
-            $this->notifications->dispatchPushNotification($storeId, [
-                'title' => 'New Marketplace Order ' . $orderId,
-                'message' => $customerName . ' (' . $customerPhone . ') · TZS ' . number_format($totalTzs),
-                'category' => 'marketplace_order',
-                'payload' => ['order_id' => $orderId, 'fulfilment' => $fulfilment],
-            ]);
-        } catch (Throwable) {
-            // Order persists even if push notification table has no device tokens
-        }
-
         return [
             'data' => [
                 'id' => $orderId,
@@ -801,34 +755,6 @@ final class MarketplaceService
                 'status' => 'placed',
                 'total_tzs' => $totalTzs,
                 'created_at' => $now,
-            ],
-        ];
-    }
-
-    public function updateOrderStatus(string $storeId, string $orderId, array $body): array
-    {
-        $status = trim((string) ($body['status'] ?? ''));
-        $allowed = ['placed', 'confirmed', 'paid', 'fulfilling', 'completed', 'cancelled'];
-        if (!in_array($status, $allowed, true)) {
-            throw new ApiError(422, 'Invalid order status.');
-        }
-
-        $now = gmdate('c');
-        $akauntingStatus = $status === 'completed' ? 'queued_for_akaunting' : 'pending';
-        $updated = $this->db->execute(
-            'UPDATE marketplace_orders SET status = ?, akaunting_sync_status = ?, updated_at = ? WHERE id = ? AND store_id = ?',
-            [$status, $akauntingStatus, $now, $orderId, $storeId]
-        );
-        if ($updated === 0) {
-            throw new ApiError(404, 'Marketplace order not found.');
-        }
-
-        return [
-            'data' => [
-                'id' => $orderId,
-                'status' => $status,
-                'akaunting_sync_status' => $akauntingStatus,
-                'updated_at' => $now,
             ],
         ];
     }

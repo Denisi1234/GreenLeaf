@@ -5,9 +5,10 @@ import 'package:provider/provider.dart';
 import 'package:aza_pos/service/pos_local_store.dart';
 import 'package:aza_pos/service/store_preferences.dart';
 import 'package:aza_pos/square_pos/auth/square_onboarding_wizard.dart';
-import 'package:aza_pos/square_pos/more/square_online_store_screen.dart';
+import 'package:aza_pos/square_pos/settings/square_business_profile_screen.dart';
 import 'package:aza_pos/ui/models/product_item.dart';
 import 'package:aza_pos/ui/products/inventory_product_item.dart';
+import 'support/memory_pos_database.dart';
 
 void main() {
   test('BusinessTypeCatalog covers all major business categories with clean defaults', () {
@@ -74,45 +75,58 @@ void main() {
     expect(hidden.isListedOnline, isFalse);
   });
 
-  testWidgets('SquareOnlineStoreScreen switches Availability, Catalog & Orders cleanly',
+  testWidgets('SquareBusinessProfileScreen picks Business type cleanly',
       (WidgetTester tester) async {
-    final store = PosLocalStore();
+    final db = MemoryPosLocalDatabase();
+    final store = PosLocalStore(database: db);
+    addTearDown(() async {
+      store.dispose();
+      await db.close();
+    });
 
     await tester.pumpWidget(
       ChangeNotifierProvider<PosLocalStore>.value(
         value: store,
-        child: const MaterialApp(home: SquareOnlineStoreScreen()),
+        child: const MaterialApp(home: SquareBusinessProfileScreen()),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Online Store'), findsOneWidget);
-    expect(find.text('Availability'), findsOneWidget);
-    expect(find.text('Open'), findsOneWidget);
-    expect(find.text('Paused'), findsOneWidget);
-    expect(find.text('Closed'), findsOneWidget);
-    expect(find.text('Retail & Mini-Mart'), findsOneWidget);
-    // Minimal-first: delivery/fulfilment toggles stay on the dedicated setup screen
-    expect(find.text('Delivery & storefront setup'), findsOneWidget);
-    expect(find.text('Dine-in / Appointments'), findsNothing);
-
-    await tester.tap(find.text('Delivery & storefront setup'));
-    await tester.pumpAndSettle();
-    expect(find.byType(SquareStorefrontSetupScreen), findsOneWidget);
-    expect(find.text('Courier delivery'), findsOneWidget);
-    expect(find.text('Store pickup'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded).last);
+    await tester.enterText(find.byType(TextField).first, 'Afya Duka');
     await tester.pumpAndSettle();
 
-    // Switch to Catalog tab
-    await tester.tap(find.textContaining('Catalog'));
+    final list = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.text('Business type'), 150, scrollable: list);
+    await tester.tap(find.text('Business type'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('live online'), findsOneWidget);
 
-    // Switch to Orders tab
-    await tester.tap(find.text('Orders'));
+    final sheet = find.byType(BottomSheet);
+    expect(
+      find.descendant(of: sheet, matching: find.text('Retail & Mini-Mart')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: sheet,
+        matching: find.text('Pharmacy & Health'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.descendant(
+        of: sheet,
+        matching: find.text('Pharmacy & Health'),
+      ),
+    );
     await tester.pumpAndSettle();
-    expect(find.text('No online orders yet'), findsOneWidget);
+    expect(find.text('Pharmacy & Health'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Save'));
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    });
+    await tester.pumpAndSettle();
+    expect(store.businessPreset.id, 'pharmacy');
   });
 
   testWidgets('First-time store creation is a single fast screen with zero 4-step wizard',

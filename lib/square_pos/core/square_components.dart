@@ -12,8 +12,8 @@ class SqCircleButton extends StatelessWidget {
     super.key,
     required this.icon,
     required this.onTap,
-    this.size = 38,
-    this.iconSize = 18,
+    this.size = 42,
+    this.iconSize = 20,
     this.backgroundColor,
     this.iconColor,
     this.tooltip,
@@ -92,85 +92,6 @@ class SqCircleButton extends StatelessWidget {
   }
 }
 
-/// Square 36x36 rounded-square #EFEFEF action button (exact Square `+` / scan / `...`).
-class SqTileButton extends StatelessWidget {
-  const SqTileButton({
-    super.key,
-    required this.icon,
-    required this.onTap,
-    this.size = 36,
-    this.iconSize = 19,
-    this.tooltip,
-    this.badgeCount = 0,
-  });
-
-  final IconData icon;
-  final VoidCallback? onTap;
-  final double size;
-  final double iconSize;
-  final String? tooltip;
-  final int badgeCount;
-
-  @override
-  Widget build(BuildContext context) {
-    SqThemeScope.watch(context);
-    final child = SqPressScale(
-      scale: 0.93,
-      enabled: onTap != null,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          SizedBox(
-            width: size,
-            height: size,
-            child: Material(
-              color: SqColors.pillFill,
-              borderRadius: BorderRadius.circular(SqRadius.md),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onTap == null
-                    ? null
-                    : () {
-                        HapticFeedback.selectionClick();
-                        onTap!();
-                      },
-                child: Icon(icon, size: iconSize, color: SqColors.ink),
-              ),
-            ),
-          ),
-          if (badgeCount > 0)
-            Positioned(
-              top: -4,
-              right: -4,
-              child: Container(
-                constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                decoration: BoxDecoration(
-                  color: SqColors.primary,
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  badgeCount > 99 ? '99+' : '$badgeCount',
-                  style: TextStyle(
-                    color: SqColors.onPrimary,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-    if (tooltip != null && tooltip!.isNotEmpty) {
-      return Tooltip(message: tooltip!, child: child);
-    }
-    return child;
-  }
-}
-
 /// Square top-level screen header (pure white #FFFFFF, bold 22px left title,
 /// optional subtle bottom hairline).
 class SqTopBar extends StatelessWidget {
@@ -220,17 +141,20 @@ class SqTopBar extends StatelessWidget {
       ),
       child: SafeArea(
         bottom: false,
-        child: SizedBox(
-          height: SqSize.toolbarHeight,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: SqSize.toolbarHeight),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: SqSpace.lg),
+            padding: const EdgeInsets.symmetric(
+              horizontal: SqSpace.lg,
+              vertical: 6,
+            ),
             child: Row(
               children: [
                 if (left != null) ...[
                   left,
                   const SizedBox(width: SqSpace.md),
                 ] else if (centerTitle)
-                  const SizedBox(width: 50),
+                  const SizedBox(width: 54),
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -251,7 +175,7 @@ class SqTopBar extends StatelessWidget {
                           subtitle!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: SqText.rowSubtitle.copyWith(fontSize: 12),
+                          style: SqText.rowSubtitle.copyWith(fontSize: 13),
                         ),
                     ],
                   ),
@@ -260,7 +184,7 @@ class SqTopBar extends StatelessWidget {
                   const SizedBox(width: SqSpace.sm),
                   Row(mainAxisSize: MainAxisSize.min, children: actions!),
                 ] else if (centerTitle)
-                  const SizedBox(width: 50),
+                  const SizedBox(width: 54),
               ],
             ),
           ),
@@ -326,10 +250,10 @@ class SqModalHeader extends StatelessWidget {
           style: FilledButton.styleFrom(
             backgroundColor: SqColors.primary,
             foregroundColor: SqColors.onPrimary,
-            minimumSize: const Size(0, 36),
+            minimumSize: const Size(0, 40),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
             shape: SqRadius.actionShape,
-            textStyle: SqText.button.copyWith(fontSize: 13.5),
+            textStyle: SqText.button.copyWith(fontSize: 14),
           ),
           child: Text(actionLabel!),
         );
@@ -353,10 +277,15 @@ class SqModalHeader extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (effectiveHandle) const SqDragHandle(),
-            SizedBox(
-              height: SqSize.rowHeightCompact,
+            ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: SqSize.rowHeightCompact,
+              ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: SqSpace.lg),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: SqSpace.lg,
+                  vertical: 5,
+                ),
                 child: Row(
                   children: [
                     SqCircleButton(
@@ -384,14 +313,13 @@ class SqModalHeader extends StatelessWidget {
                               subtitle!,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style:
-                                  SqText.rowSubtitle.copyWith(fontSize: 11.5),
+                              style: SqText.rowSubtitle.copyWith(fontSize: 13),
                             ),
                         ],
                       ),
                     ),
                     const SizedBox(width: SqSpace.sm),
-                    if (right != null) right else const SizedBox(width: 38),
+                    if (right != null) right else const SizedBox(width: 42),
                   ],
                 ),
               ),
@@ -454,49 +382,54 @@ class SqPrimaryPillButton extends StatelessWidget {
                     onPressed!();
                   }
                 : null,
-            child: SizedBox(
-              height: height,
-              width: double.infinity,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Center(
-                  child: busy
-                      ? SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: fg,
-                          ),
-                        )
-                      : Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                label,
-                                maxLines: 1,
-                                softWrap: false,
-                                style: SqText.button.copyWith(
-                                  color: enabled ? fg : SqColors.disabledInk,
-                                ),
-                              ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: height),
+              child: SizedBox(
+                width: double.infinity,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 8,
+                  ),
+                  child: Center(
+                    child: busy
+                        ? SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: fg,
                             ),
-                            if (subtitle != null && subtitle!.isNotEmpty)
-                              Text(
-                                subtitle!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: SqText.rowSubtitle.copyWith(
-                                  fontSize: 11,
-                                  color: enabled
-                                      ? fg.withValues(alpha: 0.8)
-                                      : SqColors.disabledInk,
+                          )
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: SqText.button.copyWith(
+                                    color: enabled ? fg : SqColors.disabledInk,
+                                  ),
                                 ),
                               ),
-                          ],
-                        ),
+                              if (subtitle != null && subtitle!.isNotEmpty)
+                                Text(
+                                  subtitle!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: SqText.rowSubtitle.copyWith(
+                                    fontSize: 13,
+                                    color: enabled
+                                        ? fg.withValues(alpha: 0.85)
+                                        : SqColors.disabledInk,
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
                 ),
               ),
             ),
@@ -545,16 +478,16 @@ class SqSecondaryPillButton extends StatelessWidget {
                   HapticFeedback.selectionClick();
                   onPressed!();
                 },
-          child: SizedBox(
-            height: height,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: height),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (icon != null) ...[
-                    Icon(icon, size: 18, color: fg),
+                    Icon(icon, size: 19, color: fg),
                     const SizedBox(width: 7),
                   ],
                   Flexible(
@@ -563,7 +496,7 @@ class SqSecondaryPillButton extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: SqText.button.copyWith(
-                        fontSize: 14.5,
+                        fontSize: 15,
                         color: fg,
                       ),
                     ),
@@ -572,8 +505,11 @@ class SqSecondaryPillButton extends StatelessWidget {
                     const SizedBox(width: 8),
                     Container(
                       constraints:
-                          const BoxConstraints(minWidth: 22, minHeight: 22, maxHeight: 22),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                          const BoxConstraints(minWidth: 24, minHeight: 24),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: SqColors.primary,
                         borderRadius: const BorderRadius.all(Radius.circular(99)),
@@ -583,7 +519,7 @@ class SqSecondaryPillButton extends StatelessWidget {
                         badgeCount! > 99 ? '99+' : '$badgeCount',
                         style: TextStyle(
                           color: SqColors.onPrimary,
-                          fontSize: 11.5,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w700,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
@@ -648,30 +584,33 @@ class SqOutlinedActionButton extends StatelessWidget {
                   HapticFeedback.selectionClick();
                   onPressed!();
                 },
-          child: SizedBox(
-            height: height,
-            width: double.infinity,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (icon != null) ...[
-                    Icon(icon, size: 17, color: fg),
-                    const SizedBox(width: 7),
-                  ],
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: SqText.button.copyWith(
-                        fontSize: 14.5,
-                        color: fg,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: height),
+            child: SizedBox(
+              width: double.infinity,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (icon != null) ...[
+                      Icon(icon, size: 18, color: fg),
+                      const SizedBox(width: 7),
+                    ],
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: SqText.button.copyWith(
+                          fontSize: 15,
+                          color: fg,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -723,9 +662,9 @@ class SqModeTabs extends StatelessWidget {
         child: AnimatedDefaultTextStyle(
           duration: SqMotion.fast,
           style: SqText.button.copyWith(
-            fontSize: evenlySpaced ? 14 : 15.5,
+            fontSize: evenlySpaced ? 14.5 : 15.5,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? SqColors.ink : SqColors.inkMuted,
+            color: selected ? SqColors.ink : SqColors.inkSecondary,
           ),
           child: Text(tabs[index]),
         ),
@@ -738,7 +677,7 @@ class SqModeTabs extends StatelessWidget {
     SqThemeScope.watch(context);
     final safeIdx = tabs.isEmpty ? 0 : selectedIndex.clamp(0, tabs.length - 1);
     return Container(
-      height: SqSize.controlHeight,
+      height: 48,
       decoration: BoxDecoration(
         color: SqColors.canvas,
         border: Border(bottom: BorderSide(color: SqColors.divider)),
@@ -828,21 +767,21 @@ class SqSearchField extends StatelessWidget {
   Widget build(BuildContext context) {
     SqThemeScope.watch(context);
     final radius = pill ? SqRadius.pill : SqRadius.md;
-    return SizedBox(
-      height: 40,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
       child: TextField(
         controller: controller,
         onChanged: onChanged,
         onSubmitted: onSubmitted,
         textInputAction: TextInputAction.search,
-        style: SqText.rowTitle.copyWith(fontSize: 14.5),
+        style: SqText.rowTitle.copyWith(fontSize: 15),
         decoration: InputDecoration(
           hintText: hintText,
-          hintStyle: SqText.rowSubtitle.copyWith(fontSize: 14.5),
+          hintStyle: SqText.rowSubtitle.copyWith(fontSize: 15),
           prefixIcon: Icon(
             SqIcons.search,
-            size: 18,
-            color: SqColors.inkMuted,
+            size: 19,
+            color: SqColors.inkSecondary,
           ),
           suffixIcon: ValueListenableBuilder<TextEditingValue>(
             valueListenable: controller,
@@ -855,9 +794,9 @@ class SqSearchField extends StatelessWidget {
                       tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
                       padding: EdgeInsets.zero,
                       constraints:
-                          const BoxConstraints(minWidth: 34, minHeight: 34),
+                          const BoxConstraints(minWidth: 40, minHeight: 44),
                       icon: Icon(SqIcons.close,
-                          size: 16, color: SqColors.inkMuted),
+                          size: 18, color: SqColors.inkSecondary),
                       onPressed: () {
                         controller.clear();
                         onChanged('');
@@ -869,9 +808,9 @@ class SqSearchField extends StatelessWidget {
                       tooltip: 'Scan barcode',
                       padding: EdgeInsets.zero,
                       constraints:
-                          const BoxConstraints(minWidth: 36, minHeight: 36),
+                          const BoxConstraints(minWidth: 42, minHeight: 44),
                       icon: Icon(SqIcons.barcode,
-                          size: 19, color: SqColors.ink),
+                          size: 20, color: SqColors.ink),
                       onPressed: onScanTap,
                     ),
                 ],
@@ -944,10 +883,13 @@ class SqFilterChip extends StatelessWidget {
               HapticFeedback.selectionClick();
               onTap();
             },
-            child: SizedBox(
-              height: 36,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 13),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -965,7 +907,7 @@ class SqFilterChip extends StatelessWidget {
                     Text(
                       label,
                       style: SqText.rowTitle.copyWith(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: selected ? SqColors.onPrimary : SqColors.ink,
                         fontFeatures: const [FontFeature.tabularFigures()],
@@ -1259,59 +1201,6 @@ class SqAvatar extends StatelessWidget {
   }
 }
 
-/// Square Retail POS rounded stock count capsule (`12`, `31`, amber low, red out).
-class SqStockPill extends StatelessWidget {
-  const SqStockPill({
-    super.key,
-    required this.label,
-    this.tone = SqTone.neutral,
-    this.onTap,
-  });
-
-  final String label;
-  final SqTone tone;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    SqThemeScope.watch(context);
-    final (bg, fg) = switch (tone) {
-      SqTone.positive => (SqColors.positiveBg, SqColors.positiveFg),
-      SqTone.warning => (SqColors.warningBg, SqColors.warningFg),
-      SqTone.negative => (SqColors.negativeBg, SqColors.negativeFg),
-      SqTone.neutral => (SqColors.controlFill, SqColors.ink),
-    };
-    return Material(
-      color: bg,
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap == null
-            ? null
-            : () {
-                HapticFeedback.selectionClick();
-                onTap!();
-              },
-        child: Container(
-          constraints: const BoxConstraints(minWidth: 36, minHeight: 24),
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: SqText.caption.copyWith(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: fg,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Show a crisp Square monochrome floating pill toast notification.
 /// Tone variants for [SqStatusPill].
 enum SqTone { neutral, positive, warning, negative }
@@ -1337,7 +1226,7 @@ class SqStatusPill extends StatelessWidget {
       SqTone.neutral => (SqColors.controlFill, SqColors.inkSecondary),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(SqRadius.pill),
@@ -1347,7 +1236,7 @@ class SqStatusPill extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: SqText.sectionLabel.copyWith(
-          fontSize: 10.5,
+          fontSize: 12,
           letterSpacing: 0.2,
           color: fg,
         ),
@@ -1376,35 +1265,44 @@ class SqSwitchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     SqThemeScope.watch(context);
-    return Container(
-      decoration: showDivider
-          ? BoxDecoration(
-              color: Colors.transparent,
-              border: Border(bottom: BorderSide(color: SqColors.hairline)),
-            )
-          : null,
-      padding: const EdgeInsets.symmetric(horizontal: SqSpace.lg, vertical: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(title, style: SqText.rowTitle),
-                if (subtitle != null && subtitle!.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(subtitle!, style: SqText.rowSubtitle),
-                ],
-              ],
-            ),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        child: Container(
+          decoration: showDivider
+              ? BoxDecoration(
+                  color: Colors.transparent,
+                  border: Border(bottom: BorderSide(color: SqColors.hairline)),
+                )
+              : null,
+          padding: const EdgeInsets.symmetric(
+            horizontal: SqSpace.lg,
+            vertical: 8,
           ),
-          const SizedBox(width: 12),
-          Switch.adaptive(
-            value: value,
-            onChanged: onChanged,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title, style: SqText.rowTitle),
+                    if (subtitle != null && subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(subtitle!, style: SqText.rowSubtitle),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Switch.adaptive(
+                value: value,
+                onChanged: onChanged,
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

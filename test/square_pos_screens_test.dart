@@ -9,10 +9,9 @@ import 'package:aza_pos/service/expense_model.dart';
 import 'package:aza_pos/square_pos/auth/square_login_screen.dart';
 import 'package:aza_pos/service/pos_local_store.dart';
 import 'package:aza_pos/service/pos_order_models.dart';
-import 'package:aza_pos/service/register_shift_model.dart';
-import 'package:aza_pos/square_pos/checkout/square_catalog_views.dart';
 import 'package:aza_pos/square_pos/checkout/square_review_sale_sheet.dart';
 import 'package:aza_pos/square_pos/items/square_item_editor_screen.dart';
+import 'package:aza_pos/square_pos/simple/square_simple_sheet_screen.dart';
 import 'package:aza_pos/square_pos/transactions/square_transactions_screen.dart';
 import 'package:aza_pos/service/receipt_settings.dart';
 import 'package:aza_pos/service/report_pdf/report_pdf_layout.dart';
@@ -23,13 +22,11 @@ import 'package:aza_pos/square_pos/payment/square_tender_screen.dart';
 import 'package:aza_pos/square_pos/receipt/square_receipt_screen.dart';
 import 'package:aza_pos/square_pos/reports/square_reports_screen.dart';
 import 'package:aza_pos/square_pos/reports/square_sales_analytics.dart';
-import 'package:aza_pos/square_pos/settings/square_data_settings_screen.dart';
 import 'package:aza_pos/square_pos/customers/square_customer_detail_screen.dart';
 import 'package:aza_pos/square_pos/customers/square_customer_form_screen.dart';
 import 'package:aza_pos/square_pos/customers/square_customers_screen.dart';
 import 'package:aza_pos/square_pos/more/square_accounting_pages.dart';
 import 'package:aza_pos/square_pos/more/square_accounting_screen.dart';
-import 'package:aza_pos/square_pos/more/square_cash_drawer_screen.dart';
 import 'package:aza_pos/square_pos/more/square_expenses_screen.dart';
 import 'package:aza_pos/square_pos/more/square_more_screen.dart';
 import 'package:aza_pos/square_pos/more/square_receiving_screen.dart';
@@ -41,12 +38,8 @@ import 'package:aza_pos/square_pos/settings/square_app_preferences_screen.dart';
 import 'package:aza_pos/square_pos/settings/square_business_profile_screen.dart';
 import 'package:aza_pos/square_pos/settings/square_change_password_screen.dart';
 import 'package:aza_pos/square_pos/settings/square_locations_screen.dart';
-import 'package:aza_pos/square_pos/settings/square_receipt_settings_screen.dart';
-import 'package:aza_pos/square_pos/settings/square_register_settings_screen.dart';
 import 'package:aza_pos/square_pos/settings/square_security_settings_screen.dart';
 import 'package:aza_pos/square_pos/settings/square_settings_screen.dart';
-import 'package:aza_pos/square_pos/settings/square_tax_settings_screen.dart';
-import 'package:aza_pos/square_pos/shell/square_app_shell.dart';
 import 'package:aza_pos/ui/models/customer_data.dart';
 import 'package:aza_pos/ui/models/product_item.dart';
 import 'package:aza_pos/ui/receipt/receipt_document.dart';
@@ -69,69 +62,6 @@ void main() {
       child: MaterialApp(theme: buildSquareTheme(), home: screen),
     );
   }
-
-  testWidgets('SquareAppShell switches across all 5 monochrome tabs cleanly', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-
-    final store = PosLocalStore();
-    addTearDown(store.dispose);
-
-    await tester.pumpWidget(wrap(store, const SquareAppShell()));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Checkout'), findsOneWidget);
-    expect(find.text('Transactions'), findsOneWidget);
-    expect(find.text('Items'), findsOneWidget);
-    expect(find.text('Reports'), findsOneWidget);
-    expect(find.text('More'), findsOneWidget);
-
-    for (final tab in [
-      'Transactions',
-      'Items',
-      'Reports',
-      'More',
-      'Checkout',
-    ]) {
-      await tester.tap(find.text(tab).last);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull, reason: 'Tab $tab threw error');
-    }
-  });
-
-  testWidgets('Register keeps keypad input across resizing and charges it once', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1280, 800);
-    addTearDown(tester.view.reset);
-    final store = PosLocalStore();
-    addTearDown(store.dispose);
-    await tester.pumpWidget(wrap(store, const SquareAppShell()));
-    await tester.pumpAndSettle();
-    expect(find.text('Current sale (0)'), findsOneWidget);
-    // Checkout opens Library by default; switch to Keypad for custom amount entry.
-    expect(find.text('Search items or barcode'), findsOneWidget);
-    await tester.tap(find.text('Keypad'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('5'));
-    await tester.pump();
-    expect(find.text('Keypad amount'), findsOneWidget);
-    tester.view.physicalSize = const Size(390, 844);
-    await tester.pumpAndSettle();
-    expect(find.text('Current sale (0)'), findsNothing);
-    tester.view.physicalSize = const Size(1280, 800);
-    await tester.pumpAndSettle();
-    expect(find.text('Keypad amount'), findsOneWidget);
-    await tester.tap(find.textContaining('Charge '));
-    await tester.pumpAndSettle();
-    expect(find.byType(SquareTenderScreen), findsOneWidget);
-    expect(store.cartTotal, 5);
-    expect(store.cartItems, hasLength(1));
-    expect(tester.takeException(), isNull);
-  });
 
   testWidgets('Manual scanner trims HID input and completes on Enter', (
     tester,
@@ -165,89 +95,16 @@ void main() {
     expect(find.byType(SquareBarcodeSheet), findsNothing);
   });
 
-  testWidgets(
-    'Favorites only shows pinned items and catalog views share the sale',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 844);
-      addTearDown(tester.view.reset);
-      final db = MemoryPosLocalDatabase();
-      final store = PosLocalStore(database: db);
-      addTearDown(() async {
-        store.dispose();
-        await db.close();
-      });
-      await tester.runAsync(() async {
-        for (final name in ['Coffee', 'Milk']) {
-          await store.addProduct(
-            InventoryProductItem(
-              name: name,
-              code: name,
-              category: 'Drinks',
-              purchasePrice: 500,
-              sellingPrice: 1200,
-              stockCount: 2,
-              stockState: InventoryStockState.inStock,
-              artType: ProductArtType.coke,
-            ),
-          );
-        }
-      });
-      await tester.pumpWidget(wrap(store, const SquareAppShell()));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Favorites'));
-      await tester.pumpAndSettle();
-      expect(find.text('No favorites yet'), findsOneWidget);
-      await tester.tap(find.text('Browse items'));
-      await tester.pumpAndSettle();
-      final catalogCoffee = find.descendant(
-        of: find.byType(RegisterCatalog),
-        matching: find.text('Coffee'),
-      );
-      await tester.longPress(catalogCoffee);
-      await tester.pumpAndSettle();
-      expect(store.cartItems, isEmpty);
-
-      await tester.tap(find.text('Favorites'));
-      await tester.pumpAndSettle();
-      expect(find.text('Coffee'), findsOneWidget);
-      expect(find.text('Milk'), findsNothing);
-      await tester.enterText(find.byType(TextField).first, 'Milk');
-      await tester.pumpAndSettle();
-      expect(find.text('No matching items'), findsOneWidget);
-      await tester.tap(find.text('Clear filters'));
-      await tester.pumpAndSettle();
-      await tester.runAsync(() => tester.tap(find.text('Coffee')));
-      await tester.pumpAndSettle();
-      expect(store.cartCount, 1);
-
-      tester.view.physicalSize = const Size(1280, 800);
-      await tester.pumpAndSettle();
-      expect(find.text('Current sale (1)'), findsOneWidget);
-      await tester.tap(find.byTooltip('Show list'));
-      await tester.pumpAndSettle();
-      await tester.longPress(catalogCoffee);
-      await tester.pumpAndSettle();
-      expect(find.text('No favorites yet'), findsOneWidget);
-      expect(store.cartCount, 1);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
   final screens = <String, Widget Function()>{
+    'SquareSimpleSheetScreen': () => const SquareSimpleSheetScreen(),
     'SquareReportsHubScreen': () => const SquareReportsHubScreen(),
-    'SquareDataSettingsScreen': () => const SquareDataSettingsScreen(),
     'SquareSettingsScreen': () => const SquareSettingsScreen(),
     'SquareBusinessProfileScreen': () => const SquareBusinessProfileScreen(),
-    'SquareReceiptSettingsScreen': () => const SquareReceiptSettingsScreen(),
-    'SquareTaxSettingsScreen': () => const SquareTaxSettingsScreen(),
     'SquareLocationsScreen': () => const SquareLocationsScreen(),
     'SquareChangePasswordScreen': () => const SquareChangePasswordScreen(),
     'SquareActivityLogScreen': () => const SquareActivityLogScreen(),
     'SquareCustomersScreen': () => const SquareCustomersScreen(),
     'SquareExpensesScreen': () => const SquareExpensesScreen(),
-    'SquareCashDrawerScreen': () => const SquareCashDrawerScreen(),
     'SquareSuppliersScreen': () => const SquareSuppliersScreen(),
     'SquareReceivingHistoryScreen': () => const SquareReceivingHistoryScreen(),
     'SquareTeamScreen': () => const SquareTeamScreen(),
@@ -587,35 +444,46 @@ void main() {
   );
 
   testWidgets(
-    'Keypad backspace, Review Sale actions, Cash Drawer denomination counter & Transactions date presets work cleanly',
+    'Review Sale actions & Transactions date presets work cleanly',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final store = PosLocalStore();
-      addTearDown(store.dispose);
+      final db = MemoryPosLocalDatabase();
+      final store = PosLocalStore(database: db);
+      addTearDown(() async {
+        store.dispose();
+        await db.close();
+      });
 
-      // 1. Keypad backspace test + Review sale sheet customer/discount
-      await tester.pumpWidget(wrap(store, const SquareAppShell()));
+      await tester.runAsync(() async {
+        await store.addProduct(
+          const InventoryProductItem(
+            code: 'SUG1',
+            name: 'Sugar',
+            category: 'Food',
+            purchasePrice: 2000,
+            sellingPrice: 3000,
+            stockCount: 10,
+            stockState: InventoryStockState.inStock,
+            artType: ProductArtType.coke,
+          ),
+        );
+      });
+
+      // 1. Review sale sheet customer/discount/Save cart actions from Excel POS
+      await tester.pumpWidget(wrap(store, const SquareSimpleSheetScreen()));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Keypad'));
+      await tester.tap(find.text('Sugar'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('5'));
-      await tester.pump();
-      await tester.tap(find.text('0'));
-      await tester.pump();
-      expect(find.byIcon(Icons.backspace_outlined), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.backspace_outlined));
-      await tester.pump();
-      await tester.tap(find.text('+'));
-      await tester.pumpAndSettle();
-      expect(store.cartTotal, 5);
+      expect(store.cartTotal, 3000);
 
       await tester.tap(find.text('Review sale'));
       await tester.pumpAndSettle();
       expect(find.byType(SquareReviewSaleSheet), findsOneWidget);
       expect(find.text('Add a customer'), findsOneWidget);
       expect(find.text('Apply discount'), findsOneWidget);
+      expect(find.text('Save cart'), findsOneWidget);
       Navigator.of(tester.element(find.byType(SquareReviewSaleSheet))).pop();
       await tester.pumpAndSettle();
 
@@ -637,28 +505,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Last 7 days'), findsOneWidget);
       expect(find.text('Yesterday'), findsNothing);
-
-      // 3. Cash Drawer shift + denomination counter
-      final db = MemoryPosLocalDatabase();
-      final shiftStore = PosLocalStore(database: db);
-      addTearDown(() async {
-        shiftStore.dispose();
-        await db.close();
-      });
-      await shiftStore.startShift(
-        register: 'POS-01',
-        openedBy: 'Cashier',
-        openingFloat: 10000,
-      );
-      await tester.pumpWidget(wrap(shiftStore, const SquareCashDrawerScreen()));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Shift Z-Report PDF'), findsOneWidget);
-      await tester.tap(find.text('End shift'));
-      await tester.pumpAndSettle();
-      expect(find.text('Count by bills & coins'), findsOneWidget);
-      await tester.tap(find.text('Count by bills & coins'));
-      await tester.pumpAndSettle();
-      expect(find.text('TSh 50,000'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -829,13 +675,6 @@ void main() {
       final switched = await store.switchCashierByPin('4321');
       expect(switched?.id, cashier.id);
       expect(store.currentUser?.name, 'Neema');
-
-      // 7. Pinned favorites toggle
-      expect(store.isFavoriteProduct('P001'), isFalse);
-      await store.toggleFavoriteProduct('P001');
-      expect(store.isFavoriteProduct('P001'), isTrue);
-      await store.toggleFavoriteProduct('P001');
-      expect(store.isFavoriteProduct('P001'), isFalse);
     },
   );
 
@@ -884,67 +723,18 @@ void main() {
       Navigator.of(tester.element(find.text('Delete role'))).pop();
       await tester.pumpAndSettle();
 
-      // 2. Cash Drawer movements timeline + Drop + closed variance pill
-      final shift = await store.startShift(
-        register: 'Till A',
-        openedBy: 'Owner',
-        openingFloat: 20000,
-      );
-      await store.addCashMovement(
-        type: CashMovementType.drop,
-        amount: 5000,
-        reason: 'Safe drop',
-        recordedBy: 'Owner',
-      );
-      await tester.pumpWidget(wrap(store, const SquareCashDrawerScreen()));
-      await tester.pumpAndSettle();
-      expect(find.text('Drop'), findsOneWidget);
-      expect(find.text('CURRENT SHIFT MOVEMENTS (1)'), findsOneWidget);
-      await store.closeShift(shift!.id!, countedCash: 15000, closedBy: 'Owner');
-      await tester.pumpAndSettle();
-      expect(find.text('Balanced'), findsOneWidget);
-
-      // 3. Receipt Settings (clean printer setup + dedicated Receipt layout screen)
-      await tester.pumpWidget(wrap(store, const SquareReceiptSettingsScreen()));
-      await tester.pumpAndSettle();
-      expect(find.text('Auto-print receipt after each sale'), findsOneWidget);
-      await tester.tap(find.text('Customize receipt layout'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('Discount line'),
-        250,
-        scrollable: find
-            .descendant(
-              of: find.byType(SquareReceiptLayoutScreen),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      expect(find.text('Receipt number'), findsOneWidget);
-      expect(find.text('Date & time'), findsOneWidget);
-      expect(find.text('Item count'), findsOneWidget);
-      expect(find.text('Discount line'), findsOneWidget);
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-
-      // 4. Tax Settings (trackExpenseTax)
-      await tester.pumpWidget(wrap(store, const SquareTaxSettingsScreen()));
-      await tester.pumpAndSettle();
-      expect(find.text('Track tax on business expenses'), findsOneWidget);
-
-      // 5. Settings directory & focused sub-screens
+      // 2. Simplified Settings directory & focused sub-screens
       await tester.pumpWidget(wrap(store, const SquareSettingsScreen()));
       await tester.pumpAndSettle();
-      expect(find.text('Register & Checkout'), findsOneWidget);
+      expect(find.text('Business Profile'), findsOneWidget);
+      expect(find.text('Locations'), findsOneWidget);
       expect(find.text('App Preferences'), findsOneWidget);
       expect(find.text('Security & Audit'), findsOneWidget);
-
-      await tester.pumpWidget(
-        wrap(store, const SquareRegisterSettingsScreen()),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Default register'), findsOneWidget);
-      expect(find.text('Default checkout view'), findsOneWidget);
+      expect(find.text('Online Store & Availability'), findsNothing);
+      expect(find.text('Register & Checkout'), findsNothing);
+      expect(find.text('Receipts & Printer'), findsNothing);
+      expect(find.text('Taxes'), findsNothing);
+      expect(find.text('Data & backup'), findsNothing);
 
       await tester.pumpWidget(wrap(store, const SquareAppPreferencesScreen()));
       await tester.pumpAndSettle();
@@ -976,17 +766,10 @@ void main() {
 
       await tester.tap(find.text('More options'));
       await tester.pumpAndSettle();
-      final advVerticalScroll = find
-          .byWidgetPredicate(
-            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-          )
-          .first;
-      await tester.scrollUntilVisible(
-        find.text('Pin to Checkout Favorites'),
-        250,
-        scrollable: advVerticalScroll,
-      );
-      expect(find.text('Pin to Checkout Favorites'), findsOneWidget);
+      expect(find.text('Barcode (optional)'), findsOneWidget);
+      expect(find.text('Track stock count'), findsOneWidget);
+      expect(find.text('Pin to Checkout Favorites'), findsNothing);
+      expect(find.text('Show on Aza Market (Online Store)'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1071,15 +854,15 @@ void main() {
       await tester.tap(find.byIcon(SqIcons.back));
       await tester.pumpAndSettle();
 
-      // Verify Checkout screen defaults directly to Library tab
+      // Verify SquareSimpleSheetScreen renders cleanly under updated Light theme
       await tester.pumpWidget(
         ChangeNotifierProvider<PosLocalStore>.value(
           value: store,
-          child: const App(home: SquareAppShell()),
+          child: const App(home: SquareSimpleSheetScreen()),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Search items or barcode'), findsOneWidget);
+      expect(find.text('Search item...'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1098,16 +881,16 @@ void main() {
         await db.close();
       });
 
-      await tester.pumpWidget(wrap(store, const SquareRegisterSettingsScreen()));
+      await tester.pumpWidget(wrap(store, const SquareLocationsScreen()));
       await tester.pumpAndSettle();
 
-      // Open Default register sheet (uses SqSheetScope with TextField + viewInsets)
-      await tester.tap(find.text('Default register'));
+      // Open Add location sheet (uses SqSheetScope with TextField + viewInsets)
+      await tester.tap(find.text('Add location'));
       await tester.pumpAndSettle();
       // Simulate Android IME opening while sheet is open
       tester.view.viewInsets = const FakeViewPadding(bottom: 320);
       await tester.pump();
-      await tester.enterText(find.byType(TextField), 'Front Desk');
+      await tester.enterText(find.byType(TextField).first, 'North Branch');
       await tester.pump();
 
       // Pop sheet via Save, then immediately trigger viewport metric / IME shrink frames
@@ -1119,7 +902,7 @@ void main() {
       tester.view.viewInsets = FakeViewPadding.zero;
       await tester.pumpAndSettle();
 
-      expect(store.storePreferences.defaultRegisterName, 'Front Desk');
+      expect(find.text('North Branch'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1737,36 +1520,6 @@ void main() {
   );
 
   testWidgets(
-    'Empty states guide first product setup and Checkout exposes Hold sale tooltip & nav tooltips',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 844));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final db = MemoryPosLocalDatabase();
-      final store = PosLocalStore(database: db);
-      addTearDown(() async {
-        store.dispose();
-        await db.close();
-      });
-
-      await tester.pumpWidget(wrap(store, const SquareAppShell()));
-      await tester.pumpAndSettle();
-
-      // Empty Checkout shows first-product prompt & Hold sale button tooltip.
-      expect(find.text('Add your first product'), findsOneWidget);
-      expect(find.byTooltip('Saved baskets'), findsOneWidget);
-      expect(find.byTooltip('Checkout'), findsWidgets);
-      expect(find.byTooltip('Items'), findsWidgets);
-
-      // Tapping "Add your first product" switches cleanly to Items tab guidance.
-      await tester.tap(find.text('Add your first product'));
-      await tester.pumpAndSettle();
-      expect(find.text('Add your first item'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
     'More screen Rate on Play Store opens Play Store URI with HTTPS fallback',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -1866,6 +1619,60 @@ void main() {
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'SquareSupportScreen launches WhatsApp 0624105850 with wa.me fallback and azagroup.co.tz link',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final db = MemoryPosLocalDatabase();
+      final store = PosLocalStore(database: db);
+      addTearDown(() async {
+        store.dispose();
+        await db.close();
+      });
+
+      final attempted = <String>[];
+      var allowHttps = true;
+      await tester.pumpWidget(
+        wrap(
+          store,
+          SquareSupportScreen(
+            onLaunchUrl: (uri) async {
+              attempted.add(uri.toString());
+              return allowHttps && uri.scheme == 'https';
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('WhatsApp Support'), findsOneWidget);
+      expect(find.text('0624 105 850'), findsOneWidget);
+      expect(find.text('Aza Group Website'), findsOneWidget);
+      expect(find.text('https://azagroup.co.tz/'), findsOneWidget);
+
+      await tester.tap(find.text('WhatsApp Support'));
+      await tester.pumpAndSettle();
+      expect(attempted, [
+        'whatsapp://send?phone=255624105850',
+        'https://wa.me/255624105850',
+      ]);
+
+      attempted.clear();
+      await tester.tap(find.text('Aza Group Website'));
+      await tester.pumpAndSettle();
+      expect(attempted, ['https://azagroup.co.tz/']);
+
+      attempted.clear();
+      allowHttps = false;
+      await tester.tap(find.text('WhatsApp Support'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unable to open WhatsApp'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 }

@@ -9,9 +9,8 @@ import '../../utils/currency_formatter.dart';
 import '../../utils/quantity_formatter.dart';
 import '../core/square_core.dart';
 
-/// Carries optional/advanced product configuration between the minimal main
-/// `SquareItemEditorScreen` and its dedicated supporting screen
-/// `SquareItemAdvancedScreen`.
+/// Carries optional product configuration between the minimal main
+/// `SquareItemEditorScreen` and `SquareItemAdvancedScreen`.
 class ItemAdvancedOptions {
   const ItemAdvancedOptions({
     required this.code,
@@ -22,7 +21,6 @@ class ItemAdvancedOptions {
     required this.allowFractional,
     required this.trackStock,
     required this.listedOnline,
-    required this.pinFavorite,
     required this.trackExpiry,
     required this.expiryDate,
     required this.expiryAlertDays,
@@ -40,7 +38,6 @@ class ItemAdvancedOptions {
   final bool allowFractional;
   final bool trackStock;
   final bool listedOnline;
-  final bool pinFavorite;
   final bool trackExpiry;
   final DateTime? expiryDate;
   final int expiryAlertDays;
@@ -50,14 +47,10 @@ class ItemAdvancedOptions {
   final double? suggestedStockCount;
 }
 
-/// Dedicated supporting screen for complex item configuration:
-/// - SKU / Barcode scan & Categories
-/// - Selling mode (Per item / Measured Kg-L-m / By amount TSh) + Bulk Pack cost calculator
-/// - Stock tracking & Expiry date alerts
-/// - Online Store (Aza Market) visibility & Checkout Favorites pin
-///
-/// Keeping these on a dedicated supporting screen leaves the main Create Item
-/// page clean, calm, and effortless for everyday small dukas.
+/// Clean, duka-friendly optional settings for a product:
+/// - Barcode (with scanner)
+/// - Bought in bulk pack? (optional unit cost + stock helper)
+/// - Track stock count & optional Expiry date
 class SquareItemAdvancedScreen extends StatefulWidget {
   const SquareItemAdvancedScreen({
     super.key,
@@ -79,22 +72,12 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
   late final TextEditingController _codeCtrl;
   late final TextEditingController _batchCostCtrl;
   late final TextEditingController _expectedSalesCtrl;
-  late final TextEditingController _amountPresetsCtrl;
   final TextEditingController _bulkBuyCostCtrl = TextEditingController();
   final TextEditingController _bulkBuyQtyCtrl = TextEditingController();
 
-  late String _category;
-  late List<String> _categories;
-  late List<String> _units;
-  late ProductSellingMode _sellingMode;
-  late String _unit;
-  late bool _allowFractional;
   late bool _trackStock;
-  late bool _listedOnline;
-  late bool _pinFavorite;
   late bool _trackExpiry;
   DateTime? _expiryDate;
-  late int _expiryAlertDays;
   bool _showBulkCalculator = false;
   double? _calculatedUnitCost;
   double? _suggestedStockCount;
@@ -103,9 +86,6 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
   void initState() {
     super.initState();
     final init = widget.initial;
-    final store = context.read<PosLocalStore>();
-    final preset = store.businessPreset;
-
     _codeCtrl = TextEditingController(text: init.code);
     _batchCostCtrl = TextEditingController(
       text: init.purchasePrice > 0 ? init.purchasePrice.toStringAsFixed(0) : '',
@@ -113,33 +93,10 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
     _expectedSalesCtrl = TextEditingController(
       text: init.expectedSales > 0 ? init.expectedSales.toStringAsFixed(0) : '',
     );
-    _amountPresetsCtrl = TextEditingController(text: init.amountPresetsText);
-
-    _category = init.category;
-    _categories = List<String>.from(init.categories);
-    _sellingMode = init.sellingMode;
-    _unit = init.unit;
-    _allowFractional = init.allowFractional;
     _trackStock = init.trackStock;
-    _listedOnline = init.listedOnline;
-    _pinFavorite = init.pinFavorite;
     _trackExpiry = init.trackExpiry;
     _expiryDate = init.expiryDate;
-    _expiryAlertDays = init.expiryAlertDays;
     _suggestedStockCount = init.suggestedStockCount;
-
-    _units = <String>{
-      ...preset.preferredUnits,
-      'Pcs',
-      'Kg',
-      'g',
-      'L',
-      'mL',
-      'm',
-      'Box',
-      'Pack',
-      if (_unit.trim().isNotEmpty) _unit.trim(),
-    }.toList();
   }
 
   @override
@@ -147,7 +104,6 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
     _codeCtrl.dispose();
     _batchCostCtrl.dispose();
     _expectedSalesCtrl.dispose();
-    _amountPresetsCtrl.dispose();
     _bulkBuyCostCtrl.dispose();
     _bulkBuyQtyCtrl.dispose();
     super.dispose();
@@ -158,98 +114,6 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
     if (code != null && mounted) {
       setState(() => _codeCtrl.text = code);
     }
-  }
-
-  Future<void> _addCategory() async {
-    final sw = context.read<PosLocalStore>().languageCode == 'sw';
-    final ctrl = TextEditingController();
-    final created = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: SqColors.surface,
-      builder: (ctx) => SqSheetScope(
-        disposables: [ctrl],
-        builder: (ctx) => Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SqModalHeader(
-                  title: sw ? 'Kundi jipya' : 'New category',
-                  actionLabel: sw ? 'Ongeza' : 'Add',
-                  onAction: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: TextField(
-                    controller: ctrl,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      hintText: sw ? 'Mfano: Vinywaji' : 'e.g., Beverages',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    if (created != null && created.isNotEmpty && mounted) {
-      setState(() {
-        if (!_categories.contains(created)) {
-          _categories = [..._categories, created];
-        }
-        _category = created;
-      });
-    }
-  }
-
-  Future<void> _pickUnit(bool sw) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: SqColors.surface,
-      builder: (sheetCtx) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SqModalHeader(title: sw ? 'Kipimo' : 'Unit'),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (var i = 0; i < _units.length; i++)
-                    SqRow(
-                      title: _units[i],
-                      showDivider: i < _units.length - 1,
-                      trailing: _unit == _units[i]
-                          ? Icon(SqIcons.check, size: 20, color: SqColors.ink)
-                          : null,
-                      onTap: () {
-                        final u = _units[i];
-                        setState(() {
-                          _unit = u;
-                          if (u != 'Pcs' && u != 'Box' && u != 'Pack') {
-                            _allowFractional = true;
-                            if (_sellingMode == ProductSellingMode.unit) {
-                              _sellingMode = ProductSellingMode.measured;
-                            }
-                          }
-                        });
-                        Navigator.of(sheetCtx).pop();
-                      },
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
   }
 
   Future<void> _pickExpiryDate(bool sw) async {
@@ -270,7 +134,9 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
   }
 
   void _applyBulkCost({required bool alsoSetStock}) {
-    final sw = context.read<PosLocalStore>().languageCode == 'sw';
+    final store = context.read<PosLocalStore>();
+    final sw = store.languageCode == 'sw';
+    final currency = store.profile.currency;
     final bulkCost = double.tryParse(
           _bulkBuyCostCtrl.text.trim().replaceAll(',', ''),
         ) ??
@@ -294,13 +160,12 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
         _suggestedStockCount = packUnits;
       }
     });
-    final currency = context.read<PosLocalStore>().profile.currency;
     showSqToast(
       context,
       alsoSetStock
           ? (sw
-              ? 'Bei ya kununua ${formatMoney(unitCost, currency)} · Stoo ${formatQuantity(packUnits)} $_unit'
-              : 'Unit cost ${formatMoney(unitCost, currency)} · Stock ${formatQuantity(packUnits)} $_unit')
+              ? 'Bei ya kununua ${formatMoney(unitCost, currency)} · Stoo ${formatQuantity(packUnits)} ${widget.initial.unit}'
+              : 'Unit cost ${formatMoney(unitCost, currency)} · Stock ${formatQuantity(packUnits)} ${widget.initial.unit}')
           : (sw
               ? 'Bei ya kununua imewekwa ${formatMoney(unitCost, currency)}'
               : 'Unit cost set to ${formatMoney(unitCost, currency)}'),
@@ -308,6 +173,8 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
   }
 
   void _done() {
+    final init = widget.initial;
+    final isAmount = init.sellingMode == ProductSellingMode.amount;
     final parsedBatchCost = double.tryParse(
           _batchCostCtrl.text.trim().replaceAll(',', ''),
         ) ??
@@ -316,16 +183,15 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
           _expectedSalesCtrl.text.trim().replaceAll(',', ''),
         ) ??
         0;
-    final nextCost = _sellingMode == ProductSellingMode.amount
+    final nextCost = isAmount
         ? parsedBatchCost
-        : (_calculatedUnitCost ?? widget.initial.purchasePrice);
+        : (_calculatedUnitCost ?? init.purchasePrice);
 
-    // Sync bulk pack units to stock when creating a new item if user typed them
     double? nextSuggestedStock = _suggestedStockCount;
     if (nextSuggestedStock == null &&
         !widget.isEdit &&
         !widget.stockManuallyEdited &&
-        _sellingMode != ProductSellingMode.amount) {
+        !isAmount) {
       final packUnits = double.tryParse(
             _bulkBuyQtyCtrl.text.trim().replaceAll(',', ''),
           ) ??
@@ -338,20 +204,19 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
     Navigator.of(context).pop(
       ItemAdvancedOptions(
         code: _codeCtrl.text.trim(),
-        category: _category,
-        categories: _categories,
-        sellingMode: _sellingMode,
-        unit: _unit,
-        allowFractional: _allowFractional,
+        category: init.category,
+        categories: init.categories,
+        sellingMode: init.sellingMode,
+        unit: init.unit,
+        allowFractional: init.allowFractional,
         trackStock: _trackStock,
-        listedOnline: _listedOnline,
-        pinFavorite: _pinFavorite,
+        listedOnline: init.listedOnline,
         trackExpiry: _trackExpiry,
         expiryDate: _trackExpiry ? _expiryDate : null,
-        expiryAlertDays: _expiryAlertDays,
+        expiryAlertDays: init.expiryAlertDays,
         purchasePrice: nextCost,
         expectedSales: parsedExpected,
-        amountPresetsText: _amountPresetsCtrl.text.trim(),
+        amountPresetsText: init.amountPresetsText,
         suggestedStockCount: nextSuggestedStock,
       ),
     );
@@ -363,13 +228,14 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
     final store = context.watch<PosLocalStore>();
     final sw = store.languageCode == 'sw';
     final currency = store.profile.currency;
+    final isAmount = widget.initial.sellingMode == ProductSellingMode.amount;
 
     return Scaffold(
       backgroundColor: SqColors.canvas,
       body: Column(
         children: [
           SqModalHeader(
-            title: sw ? 'Chaguo zaidi za bidhaa' : 'Item options',
+            title: sw ? 'Chaguo zaidi' : 'More options',
             useBack: true,
             actionLabel: sw ? 'Tayari' : 'Done',
             onAction: _done,
@@ -378,156 +244,67 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
             child: ListView(
               padding: const EdgeInsets.only(bottom: 32),
               children: [
-                // 1. Barcode & Category
-                SqSectionHeader(
-                  title: sw ? 'BARCODE NA KUNDI' : 'BARCODE & CATEGORY',
-                  subtleBackground: true,
-                ),
+                // 1. Optional Barcode scan
                 Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      TextField(
-                        controller: _codeCtrl,
-                        decoration: InputDecoration(
-                          labelText: sw ? 'SKU / Barcode' : 'SKU / Barcode',
-                          suffixIcon: IconButton(
-                            icon: Icon(SqIcons.barcode,
-                                size: 19, color: SqColors.ink),
-                            onPressed: _scanCode,
-                          ),
-                        ),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                  child: TextField(
+                    controller: _codeCtrl,
+                    decoration: InputDecoration(
+                      labelText:
+                          sw ? 'Barcode (hiari)' : 'Barcode (optional)',
+                      suffixIcon: IconButton(
+                        tooltip: sw ? 'Skani barcode' : 'Scan barcode',
+                        icon:
+                            Icon(SqIcons.barcode, size: 19, color: SqColors.ink),
+                        onPressed: _scanCode,
                       ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _categories.contains(_category)
-                                  ? _category
-                                  : _categories.first,
-                              items: [
-                                for (final c in _categories)
-                                  DropdownMenuItem(value: c, child: Text(c)),
-                              ],
-                              onChanged: (v) {
-                                if (v != null) setState(() => _category = v);
-                              },
-                              decoration: InputDecoration(
-                                labelText: sw ? 'Kundi' : 'Category',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          SqTileButton(
-                            size: 46,
-                            icon: SqIcons.add,
-                            tooltip: sw ? 'Kundi jipya' : 'Add category',
-                            onTap: _addCategory,
-                          ),
-                        ],
-                      ),
-                    ],
+                    ),
                   ),
                 ),
 
-                // 2. Selling Mode, Units & Bulk Pack Helper
-                SqSectionHeader(
-                  title: sw ? 'NAMNA YA KUUZA NA VIPIMO' : 'SELLING MODE & UNITS',
-                  subtleBackground: true,
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SqSegmentedControl<ProductSellingMode>(
-                        value: _sellingMode,
-                        options: [
-                          (
-                            value: ProductSellingMode.unit,
-                            label: sw ? 'Kawaida' : 'Per item',
-                          ),
-                          (
-                            value: ProductSellingMode.measured,
-                            label: sw ? 'Kipimo' : 'Measured',
-                          ),
-                          (
-                            value: ProductSellingMode.amount,
-                            label: sw ? 'Kwa pesa' : 'By amount',
-                          ),
-                        ],
-                        onChanged: (mode) {
-                          setState(() {
-                            _sellingMode = mode;
-                            if (mode == ProductSellingMode.unit) {
-                              _allowFractional = false;
-                              if (_unit == 'TSh') _unit = 'Pcs';
-                            } else if (mode == ProductSellingMode.measured) {
-                              _allowFractional = true;
-                              if (_unit == 'Pcs' || _unit == 'TSh') {
-                                _unit = 'Kg';
-                              }
-                            } else {
-                              _allowFractional = false;
-                            }
-                          });
-                        },
-                      ),
-                      if (_sellingMode == ProductSellingMode.amount) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          sw
-                              ? 'Inafaa kwa pipi, mafuta ya ndoo, karanga au bidhaa za kupima kwa pesa.'
-                              : 'Best for loose sweets, scoop cooking oil, or bulk items sold by cash amount.',
-                          style: SqText.caption,
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _batchCostCtrl,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                        decimal: true),
-                                decoration: InputDecoration(
-                                  labelText: sw
-                                      ? 'Gharama ya mzigo'
-                                      : 'Batch cost',
-                                  prefixText: '$currency ',
-                                ),
-                              ),
+                if (isAmount)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _batchCostCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: TextField(
-                                controller: _expectedSalesCtrl,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                        decimal: true),
-                                decoration: InputDecoration(
-                                  labelText: sw
-                                      ? 'Makadirio ya mauzo'
-                                      : 'Expected sales',
-                                  prefixText: '$currency ',
-                                ),
-                              ),
+                            decoration: InputDecoration(
+                              labelText:
+                                  sw ? 'Gharama ya mzigo' : 'Batch cost',
+                              prefixText: '$currency ',
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _amountPresetsCtrl,
-                          decoration: InputDecoration(
-                            labelText: sw
-                                ? 'Vitufe vya haraka ($currency)'
-                                : 'Quick amount buttons ($currency)',
-                            hintText: '50, 100, 200, 300, 500, 1000',
                           ),
                         ),
-                      ] else ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: _expectedSalesCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: InputDecoration(
+                              labelText: sw
+                                  ? 'Makadirio ya mauzo'
+                                  : 'Expected sales',
+                              prefixText: '$currency ',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else ...[
+                  // 2. Optional Bulk Pack Cost Calculator (collapsed by default)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                         Align(
                           alignment: Alignment.centerLeft,
                           child: SqFilterChip(
@@ -554,8 +331,8 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
                               children: [
                                 Text(
                                   sw
-                                      ? 'Kokotoa bei ya kununua kipande 1 kutoka pakiti/ndoo/gunia:'
-                                      : 'Calculate single-unit cost from a bulk pack/bag:',
+                                      ? 'Kokotoa bei ya kununua kipande 1 kutoka pakiti au katoni:'
+                                      : 'Calculate single-unit cost from a bulk pack:',
                                   style: SqText.caption,
                                 ),
                                 const SizedBox(height: 10),
@@ -595,7 +372,7 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
                                           labelText: sw
                                               ? 'Idadi ndani'
                                               : 'Units inside',
-                                          suffixText: _unit,
+                                          suffixText: widget.initial.unit,
                                         ),
                                       ),
                                     ),
@@ -632,46 +409,25 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
                           ),
                         ],
                       ],
-                    ],
-                  ),
-                ),
-                if (_sellingMode != ProductSellingMode.amount) ...[
-                  SqRow(
-                    title: sw ? 'Kipimo' : 'Unit',
-                    trailing: Text(_unit, style: SqText.rowSubtitle),
-                    showChevron: true,
-                    onTap: () => _pickUnit(sw),
-                  ),
-                  SqSwitchRow(
-                    title: sw
-                        ? 'Ruhusu vipimo vya desimali'
-                        : 'Allow fractional quantities',
-                    value: _allowFractional,
-                    showDivider: false,
-                    onChanged: (v) => setState(() => _allowFractional = v),
+                    ),
                   ),
                 ],
 
-                // 3. Stock Tracking & Expiry
-                SqSectionHeader(
-                  title: sw ? 'STOO NA MUDA WA MATUMIZI' : 'STOCK & EXPIRY',
-                  subtleBackground: true,
-                ),
+                Divider(height: 1, thickness: 1, color: SqColors.hairline),
+
+                // 3. Stock & Expiry (simple 2-toggle layout)
                 SqSwitchRow(
                   title: sw ? 'Fuatilia idadi ya stoo' : 'Track stock count',
                   subtitle: sw
-                      ? 'Zima kwa huduma au vyakula vinavyopikwa kwa oda'
-                      : 'Turn off for services or made-to-order items',
+                      ? 'Zima kwa huduma au bidhaa zisizopimwa stoo'
+                      : 'Turn off for services or unlimited items',
                   value: _trackStock,
                   onChanged: (v) => setState(() => _trackStock = v),
                 ),
                 SqSwitchRow(
                   title: sw
-                      ? 'Fuatilia tarehe ya kuisha muda'
+                      ? 'Ina tarehe ya kuisha muda?'
                       : 'Track expiry date',
-                  subtitle: sw
-                      ? 'Pata tahadhari kabla bidhaa haijaharibika'
-                      : 'Get alerted before stock expires',
                   value: _trackExpiry,
                   showDivider: _trackExpiry,
                   onChanged: (v) {
@@ -684,92 +440,16 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
                     });
                   },
                 ),
-                if (_trackExpiry) ...[
+                if (_trackExpiry)
                   SqRow(
                     title: sw ? 'Tarehe ya kuisha muda' : 'Expiry date',
                     trailingText: _expiryDate == null
                         ? (sw ? 'Chagua' : 'Pick date')
                         : DateFormat('MMM d, y').format(_expiryDate!),
                     showChevron: true,
+                    showDivider: false,
                     onTap: () => _pickExpiryDate(sw),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final days in const [30, 90, 180, 365])
-                              SqFilterChip(
-                                label: days == 365
-                                    ? (sw ? '+Mwaka 1' : '+1 yr')
-                                    : (sw
-                                        ? '+${days ~/ 30} miezi'
-                                        : '+${days ~/ 30} mo'),
-                                selected: false,
-                                onTap: () {
-                                  final base = DateTime.now();
-                                  setState(() {
-                                    _expiryDate = DateTime(
-                                      base.year,
-                                      base.month,
-                                      base.day + days,
-                                    );
-                                  });
-                                },
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          sw ? 'TAHADHARI KABLA YA' : 'ALERT BEFORE EXPIRY',
-                          style: SqText.sectionLabel,
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final d in const [7, 14, 30, 60])
-                              SqFilterChip(
-                                label: sw ? 'Siku $d' : '$d days',
-                                selected: _expiryAlertDays == d,
-                                onTap: () =>
-                                    setState(() => _expiryAlertDays = d),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-
-                // 4. Online Store & Shortcuts
-                SqSectionHeader(
-                  title: sw ? 'MTANDAONI NA NJIA YA MKATO' : 'ONLINE & SHORTCUTS',
-                  subtleBackground: true,
-                ),
-                SqSwitchRow(
-                  title: sw
-                      ? 'Onyesha kwenye Aza Market'
-                      : 'Show on Aza Market (Online Store)',
-                  subtitle: sw
-                      ? 'Wateja wa karibu wataona bei na upatikanaji wa bidhaa hii'
-                      : 'Nearby customers can view price and order this item online',
-                  value: _listedOnline,
-                  onChanged: (v) => setState(() => _listedOnline = v),
-                ),
-                SqSwitchRow(
-                  title: sw
-                      ? 'Weka kwenye Vipendwa vya Mauzo'
-                      : 'Pin to Checkout Favorites',
-                  value: _pinFavorite,
-                  showDivider: false,
-                  onChanged: (v) => setState(() => _pinFavorite = v),
-                ),
               ],
             ),
           ),
@@ -783,7 +463,7 @@ class _SquareItemAdvancedScreenState extends State<SquareItemAdvancedScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                 child: SqPrimaryPillButton(
-                  label: sw ? 'Tumia chaguo hizi' : 'Apply options',
+                  label: sw ? 'Hifadhi chaguo' : 'Apply options',
                   onPressed: _done,
                 ),
               ),

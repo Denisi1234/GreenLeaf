@@ -10,7 +10,7 @@ import '../../service/pos_local_store.dart';
 import '../../service/store_preferences.dart';
 import '../../ui/widgets/app_image.dart';
 import '../core/square_core.dart';
-import '../more/square_online_store_screen.dart';
+import 'square_settings_helpers.dart';
 
 class BusinessContactTax {
   const BusinessContactTax({
@@ -348,14 +348,14 @@ class _SquareBusinessProfileScreenState
                               runSpacing: 8,
                               children: [
                                 SqSecondaryPillButton(
-                                  height: 36,
+                                  height: 40,
                                   label: sw ? 'Badili nembo' : 'Change logo',
                                   onPressed: _pickLogo,
                                 ),
                                 if (_logoPath != null &&
                                     _logoPath!.trim().isNotEmpty)
                                   SqSecondaryPillButton(
-                                    height: 36,
+                                    height: 40,
                                     label: sw ? 'Ondoa' : 'Remove',
                                     destructive: true,
                                     onPressed: () =>

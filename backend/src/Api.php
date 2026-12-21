@@ -4,7 +4,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/ApiError.php';
 require_once __DIR__ . '/SmsService.php';
 require_once __DIR__ . '/UploadService.php';
-require_once __DIR__ . '/NotificationService.php';
 require_once __DIR__ . '/ResourceRepository.php';
 require_once __DIR__ . '/AuthService.php';
 require_once __DIR__ . '/OrderService.php';
@@ -14,7 +13,6 @@ final class Api
 {
     private SmsService $sms;
     private UploadService $uploads;
-    private NotificationService $notifications;
     private ResourceRepository $resources;
     private AuthService $auth;
     private OrderService $orders;
@@ -24,11 +22,10 @@ final class Api
     {
         $this->sms = new SmsService($config);
         $this->uploads = new UploadService($db);
-        $this->notifications = new NotificationService($db);
         $this->resources = new ResourceRepository($db);
         $this->auth = new AuthService($db, $config, $this->resources, $this->sms);
         $this->orders = new OrderService($db, $this->resources, $this->auth);
-        $this->marketplace = new MarketplaceService($db, $this->notifications, $this->sms, $config);
+        $this->marketplace = new MarketplaceService($db, $this->sms, $config);
     }
 
     public function dispatch(
@@ -219,32 +216,9 @@ final class Api
             });
         }
 
-        if ($parts === ['reports', 'summary'] && $method === 'GET') {
-            $this->auth->requirePermission($user, 'View Reports');
-            return $this->orders->summary($storeId);
-        }
-        if ($parts === ['notifications', 'device-token'] && $method === 'POST') {
-            return $this->notifications->registerDeviceToken($user, $body);
-        }
-        if ($parts === ['notifications'] && $method === 'GET') {
-            $this->auth->requireAny($user, ['View Reports', 'Manage Staff', 'System Settings']);
-            return $this->notifications->getNotifications($storeId);
-        }
-        if ($parts === ['notifications', 'send'] && $method === 'POST') {
-            $this->auth->requirePermission($user, 'System Settings');
-            return $this->notifications->dispatchPushNotification($storeId, $body);
-        }
         if ($parts === ['checkout'] && $method === 'POST') {
             $this->auth->requirePermission($user, 'View Sales');
             return $this->resources->mutate($storeId, fn () => $this->orders->checkout($user, $cartResource, $body));
-        }
-        if ($method === 'GET' && $parts === ['marketplace', 'orders']) {
-            $this->auth->requireAny($user, ['View Sales', 'View Reports', 'System Settings']);
-            return $this->marketplace->listMerchantOrders($storeId);
-        }
-        if ($method === 'POST' && count($parts) === 4 && $parts[0] === 'marketplace' && $parts[1] === 'orders' && $parts[3] === 'status') {
-            $this->auth->requirePermission($user, 'View Sales');
-            return $this->marketplace->updateOrderStatus($storeId, $parts[2], $body);
         }
         if ($parts === ['products', 'stock-delta'] && $method === 'POST') {
             $this->auth->requirePermission($user, 'Manage Inventory');

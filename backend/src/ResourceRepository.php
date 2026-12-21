@@ -9,7 +9,7 @@ final class ResourceRepository
         'cash-movements', 'suppliers', 'receivings', 'receiving-lines',
         'suspended-sales', 'accounts', 'journal-entries', 'fixed-assets',
         'bank-transactions', 'audit-logs', 'stores',
-        'recovery-sessions', 'learning-rules', 'cart', 'preferences',
+        'cart', 'preferences',
     ];
 
     public function __construct(private Database $db)

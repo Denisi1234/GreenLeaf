@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../l10n/app_localization.dart';
+import '../../l10n/app_strings.dart';
 import '../core/square_core.dart';
 
 /// Collects keyboard/HID scanner input when the device camera is unavailable.
@@ -43,8 +43,8 @@ class _SquareBarcodeSheetState extends State<SquareBarcodeSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SqModalHeader(
-                title: context.tr('Scan or enter barcode'),
-                actionLabel: context.tr('Confirm'),
+                title: AppStrings.of(context).text('Scan or enter barcode'),
+                actionLabel: AppStrings.of(context).text('Confirm'),
                 onAction: _code.isEmpty ? null : () => _submit(_code),
               ),
               Padding(
@@ -54,7 +54,7 @@ class _SquareBarcodeSheetState extends State<SquareBarcodeSheet> {
                   autocorrect: false,
                   textInputAction: TextInputAction.done,
                   decoration: InputDecoration(
-                    labelText: context.tr('Barcode / SKU'),
+                    labelText: AppStrings.of(context).text('Barcode / SKU'),
                     prefixIcon: Icon(SqIcons.barcode, color: SqColors.inkMuted),
                   ),
                   onChanged: (value) => setState(() => _code = value.trim()),

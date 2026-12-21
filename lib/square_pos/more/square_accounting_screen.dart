@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../service/pos_local_store.dart';
 import '../core/square_core.dart';
@@ -76,7 +77,39 @@ class SquareAccountingScreen extends StatelessWidget {
 
 /// Brand-new 100% Square Support & Legal screen.
 class SquareSupportScreen extends StatelessWidget {
-  const SquareSupportScreen({super.key});
+  const SquareSupportScreen({
+    super.key,
+    this.onLaunchUrl,
+  });
+
+  /// Optional external URL launcher override for tests.
+  final Future<bool> Function(Uri uri)? onLaunchUrl;
+
+  static const String _supportPhoneDisplay = '0624 105 850';
+  static const String _supportWhatsAppIntl = '255624105850';
+  static const String _azaWebsiteUrl = 'https://azagroup.co.tz/';
+
+  Future<bool> _tryLaunchUri(Uri uri) async {
+    final launcher = onLaunchUrl;
+    if (launcher != null) return launcher(uri);
+    try {
+      return await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _launchWithFallback(
+    BuildContext context,
+    List<Uri> uris, {
+    required String errorMessage,
+  }) async {
+    for (final uri in uris) {
+      if (await _tryLaunchUri(uri)) return;
+    }
+    if (!context.mounted) return;
+    showSqToast(context, errorMessage, isError: true);
+  }
 
   void _openDoc(
     BuildContext context, {
@@ -106,6 +139,42 @@ class SquareSupportScreen extends StatelessWidget {
           Expanded(
             child: ListView(
               children: [
+                SqSectionHeader(
+                  title: sw ? 'WASILIANA NASI' : 'CONTACT & WEBSITE',
+                  subtleBackground: true,
+                ),
+                SqRow(
+                  leading: Icon(Icons.chat_outlined,
+                      size: 21, color: SqColors.ink),
+                  title: sw ? 'Msaada kwa WhatsApp' : 'WhatsApp Support',
+                  subtitle: _supportPhoneDisplay,
+                  showChevron: true,
+                  onTap: () => _launchWithFallback(
+                    context,
+                    [
+                      Uri.parse('whatsapp://send?phone=$_supportWhatsAppIntl'),
+                      Uri.parse('https://wa.me/$_supportWhatsAppIntl'),
+                    ],
+                    errorMessage: sw
+                        ? 'Imeshindikana kufungua WhatsApp'
+                        : 'Unable to open WhatsApp',
+                  ),
+                ),
+                SqRow(
+                  leading: Icon(Icons.language_rounded,
+                      size: 21, color: SqColors.ink),
+                  title: sw ? 'Tovuti ya Aza Group' : 'Aza Group Website',
+                  subtitle: _azaWebsiteUrl,
+                  showDivider: false,
+                  showChevron: true,
+                  onTap: () => _launchWithFallback(
+                    context,
+                    [Uri.parse(_azaWebsiteUrl)],
+                    errorMessage: sw
+                        ? 'Imeshindikana kufungua tovuti'
+                        : 'Unable to open website',
+                  ),
+                ),
                 SqSectionHeader(
                   title: sw ? 'MSAADA NA SHERIA' : 'HELP & LEGAL',
                   subtleBackground: true,
@@ -210,7 +279,7 @@ class _SquareLegalDocumentScreen extends StatelessWidget {
                   Text(
                     sec.body,
                     style: SqText.rowSubtitle.copyWith(
-                      fontSize: 14,
+                      fontSize: 15,
                       color: SqColors.ink,
                       height: 1.5,
                     ),

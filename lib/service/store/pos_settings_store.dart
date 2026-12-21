@@ -7,13 +7,10 @@ mixin PosSettingsStore on ChangeNotifier {
   PosLocalDatabase get _database;
   PosHybridDatabase? get _cloudApi;
   PhpApiClient? get cloudApi;
-  set _receiptSettings(ReceiptSettings value);
   TaxSettings get _taxSettings;
   set _taxSettings(TaxSettings value);
   List<Store> get _stores;
-  List<InventoryProductItem> get _allInventory;
   Future<void> saveStore(Store store);
-  Future<void> updateProduct(InventoryProductItem product);
   StorePreferences get _storePreferences;
   set _storePreferences(StorePreferences value);
   String get _languageCode;
@@ -41,58 +38,12 @@ mixin PosSettingsStore on ChangeNotifier {
     String? actorRoleOverride,
   });
 
-  Future<void> updateReceiptSettings(ReceiptSettings settings) async {
-    if (!hasPermission('System Settings')) {
-      throw StateError('You do not have permission to change system settings.');
-    }
-    await _database.saveReceiptSettings(settings);
-    _receiptSettings = settings;
-    notifyListeners();
-    unawaited(
-      recordAuditEvent(
-        module: AuditModule.settings,
-        action: 'settings.receipt_updated',
-        severity: AuditSeverity.info,
-        entityType: 'Receipt Settings',
-        entityLabel: 'Receipt layout',
-        summary: 'Updated receipt layout & footer configuration',
-      ),
-    );
-  }
-
   TaxSettings get taxSettings => _taxSettings;
   StorePreferences get storePreferences => _storePreferences;
   StorePreferences get preferences => _storePreferences;
 
   BusinessTypePreset get businessPreset =>
       BusinessTypeCatalog.byId(_storePreferences.businessType);
-
-  StoreAvailabilityStatus get storeAvailabilityStatus =>
-      StoreAvailabilityStatus.fromWire(_storePreferences.storeAvailability);
-
-  int get onlineListedCount =>
-      _allInventory.where((i) => i.isListedOnline).length;
-
-  /// One-tap live store status switcher (Open / Paused / Closed) that works
-  /// for both walk-in cashiers and online Aza Market discovery.
-  Future<void> setStoreAvailability(StoreAvailabilityStatus status) async {
-    _storePreferences = _storePreferences.copyWith(
-      storeAvailability: status.wireValue,
-    );
-    await _writeUiConfig();
-    await _syncStorefrontProfileToBackend();
-    notifyListeners();
-    unawaited(
-      recordAuditEvent(
-        module: AuditModule.settings,
-        action: 'store.availability_changed',
-        severity: AuditSeverity.info,
-        entityType: 'Online Store',
-        entityLabel: _profile.storeName,
-        summary: 'Store availability set to ${status.labelEn}',
-      ),
-    );
-  }
 
   /// Applies a business type preset (Retail, Restaurant, Pharmacy, Fashion,
   /// Electronics, Salon/Services, Wholesale, General) without deleting data.
@@ -132,53 +83,6 @@ mixin PosSettingsStore on ChangeNotifier {
         entityLabel: preset.labelEn,
         summary: 'Configured Aza POS for ${preset.labelEn}',
       ),
-    );
-  }
-
-  /// Saves storefront & marketplace availability settings cleanly in one call.
-  Future<void> updateOnlineStoreSettings({
-    bool? marketplaceEnabled,
-    StoreAvailabilityStatus? availability,
-    bool? supportsDelivery,
-    bool? supportsPickup,
-    bool? supportsDineInOrBooking,
-    int? deliveryFeeTzs,
-    int? freeDeliveryOverTzs,
-    int? prepTimeMinutes,
-    String? serviceArea,
-    String? storeTagline,
-  }) async {
-    _storePreferences = _storePreferences.copyWith(
-      marketplaceEnabled: marketplaceEnabled,
-      storeAvailability: availability?.wireValue,
-      supportsDelivery: supportsDelivery,
-      supportsPickup: supportsPickup,
-      supportsDineInOrBooking: supportsDineInOrBooking,
-      deliveryFeeTzs: deliveryFeeTzs,
-      freeDeliveryOverTzs: freeDeliveryOverTzs,
-      prepTimeMinutes: prepTimeMinutes,
-      serviceArea: serviceArea,
-      storeTagline: storeTagline,
-    );
-    await _writeUiConfig();
-    await _syncStorefrontProfileToBackend();
-    notifyListeners();
-  }
-
-  /// Toggles whether a single product appears on the connected Aza Market app.
-  Future<void> setProductOnlineVisibility(
-    String productCode,
-    bool listedOnline,
-  ) async {
-    final idx = _allInventory.indexWhere((i) => i.code == productCode);
-    if (idx == -1) return;
-    final item = _allInventory[idx];
-    final nextCategoryData = <String, Object?>{
-      ...item.categoryData,
-      'marketplace_listed': listedOnline,
-    };
-    await updateProduct(
-      item.copyWith(categoryData: nextCategoryData),
     );
   }
 
@@ -258,41 +162,6 @@ mixin PosSettingsStore on ChangeNotifier {
       appTheme: nextTheme,
       themeDefaultVersion: StorePreferences.currentThemeDefaultVersion,
     );
-    notifyListeners();
-    try {
-      await _writeUiConfig();
-    } catch (_) {}
-  }
-
-  bool isFavoriteProduct(String code) {
-    final key = code.trim();
-    if (key.isEmpty) return false;
-    return _storePreferences.favoriteProductCodes.contains(key);
-  }
-
-  /// Pins or unpins a product SKU on the Checkout Favorites grid.
-  Future<void> toggleFavoriteProduct(String code) async {
-    final key = code.trim();
-    if (key.isEmpty) return;
-    final next = List<String>.from(_storePreferences.favoriteProductCodes);
-    if (next.contains(key)) {
-      next.remove(key);
-    } else {
-      next.add(key);
-    }
-    _storePreferences = _storePreferences.copyWith(favoriteProductCodes: next);
-    notifyListeners();
-    try {
-      await _writeUiConfig();
-    } catch (_) {}
-  }
-
-  /// Sets the default checkout tab mode (`keypad`, `library`, or `favorites`).
-  Future<void> setDefaultCheckoutMode(String mode) async {
-    final normalized = mode.trim().toLowerCase();
-    if (!StorePreferences.checkoutModeOptions.contains(normalized)) return;
-    _storePreferences =
-        _storePreferences.copyWith(defaultCheckoutMode: normalized);
     notifyListeners();
     try {
       await _writeUiConfig();

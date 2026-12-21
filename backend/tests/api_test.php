@@ -268,7 +268,7 @@ foreach ($invalidPhones as $ip) {
 // Test 401 on protected endpoints without token
 $protectedEndpoints = [
     ['GET', 'products'], ['GET', 'orders'], ['GET', 'stores'], ['GET', 'sync/revision'],
-    ['GET', 'reports/summary'], ['GET', 'profile'], ['GET', 'receipt-settings'],
+    ['GET', 'profile'], ['GET', 'receipt-settings'],
 ];
 foreach ($protectedEndpoints as [$m, $ep]) {
     rejected(401, fn () => callApi($m, $ep, [], ''));

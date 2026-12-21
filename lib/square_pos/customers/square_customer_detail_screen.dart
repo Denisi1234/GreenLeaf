@@ -263,7 +263,7 @@ class SquareCustomerDetailScreen extends StatelessWidget {
                                   ),
                                   child: Text(
                                     t,
-                                    style: SqText.label.copyWith(fontSize: 12),
+                                    style: SqText.label.copyWith(fontSize: 13),
                                   ),
                                 ),
                               )
@@ -276,7 +276,7 @@ class SquareCustomerDetailScreen extends StatelessWidget {
                           children: [
                             Expanded(
                               child: SqSecondaryPillButton(
-                                height: 40,
+                                height: 44,
                                 label: sw ? 'Piga simu' : 'Call',
                                 onPressed: () => _launchPhone(c.phone, 'tel'),
                               ),
@@ -284,7 +284,7 @@ class SquareCustomerDetailScreen extends StatelessWidget {
                             const SizedBox(width: 8),
                             Expanded(
                               child: SqSecondaryPillButton(
-                                height: 40,
+                                height: 44,
                                 label: 'SMS',
                                 onPressed: () => hasDebt
                                     ? DebitStatementService.sendSmsReminder(

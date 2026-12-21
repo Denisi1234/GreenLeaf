@@ -397,25 +397,6 @@ final class OrderService
         return ['data' => ['voided' => true]];
     }
 
-    public function summary(string $storeId): array
-    {
-        $orders = $this->db->rows(
-            "SELECT COUNT(*) AS sales, COALESCE(SUM(total_cents), 0) AS cents FROM orders WHERE store_id = ? AND status = 'Completed'",
-            [$storeId]
-        )[0];
-        $expenses = array_sum(array_map(
-            fn ($row) => ApiValidator::cents($row['amount']),
-            $this->resources->resourceRows($storeId, 'expenses')
-        ));
-        return [
-            'data' => [
-                'sales' => (int) $orders['sales'],
-                'revenue' => (int) $orders['cents'] / 100,
-                'expenses' => $expenses / 100,
-            ],
-        ];
-    }
-
     private function checkoutResult(string $storeId, string $cartResource, array $order): array
     {
         return [

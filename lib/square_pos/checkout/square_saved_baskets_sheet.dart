@@ -7,112 +7,7 @@ import '../../service/pos_suspended_sale_model.dart';
 import '../../utils/currency_formatter.dart';
 import '../core/square_core.dart';
 
-/// Prompt to name an open ticket / saved basket before suspending the sale.
-class SquareSaveTicketSheet {
-  SquareSaveTicketSheet._();
-
-  static Future<SuspendedSale?> show(
-    BuildContext context, {
-    String? initialCustomerName,
-  }) async {
-    final store = context.read<PosLocalStore>();
-    final sw = store.languageCode == 'sw';
-    final nameCtrl = TextEditingController(
-      text: initialCustomerName?.trim() ?? '',
-    );
-    final noteCtrl = TextEditingController();
-
-    final result = await showModalBottomSheet<({String name, String note})>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: SqColors.surface,
-      builder: (sheetCtx) => SqSheetScope(
-        disposables: [nameCtrl, noteCtrl],
-        builder: (sheetCtx) {
-          final bottom = MediaQuery.viewInsetsOf(sheetCtx).bottom;
-        return Padding(
-          padding: EdgeInsets.only(bottom: bottom),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.72,
-            ),
-            child: SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SqModalHeader(
-                    title: sw ? 'Hifadhi tiketi' : 'Save open ticket',
-                    actionLabel: sw ? 'Hifadhi' : 'Save',
-                    onAction: () => Navigator.of(sheetCtx).pop((
-                      name: nameCtrl.text.trim(),
-                      note: noteCtrl.text.trim(),
-                    )),
-                  ),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            sw ? 'JINA LA TIKETI / MTEJA' : 'TICKET NAME / TABLE',
-                            style: SqText.sectionLabel,
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: nameCtrl,
-                            autofocus: true,
-                            textInputAction: TextInputAction.next,
-                            decoration: InputDecoration(
-                              hintText: sw
-                                  ? 'Mf. Meza 4 au Juma'
-                                  : 'e.g. Table 4 or Walk-in customer',
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            sw ? 'MAELEZO (SI LAZIMA)' : 'NOTE (OPTIONAL)',
-                            style: SqText.sectionLabel,
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: noteCtrl,
-                            maxLines: 2,
-                            textInputAction: TextInputAction.done,
-                            onSubmitted: (_) => Navigator.of(sheetCtx).pop((
-                              name: nameCtrl.text.trim(),
-                              note: noteCtrl.text.trim(),
-                            )),
-                            decoration: InputDecoration(
-                              hintText: sw
-                                  ? 'Maelezo mafupi ya oda...'
-                                  : 'Order note or pickup details...',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-        },
-      ),
-    );
-
-    if (result == null) return null;
-
-    return store.suspendCurrentSale(
-      customerName: result.name.isEmpty ? null : result.name,
-      comment: result.note.isEmpty ? null : result.note,
-    );
-  }
-}
-
-/// Exact Square POS Mobile "Saved baskets" (Open Tickets) sheet.
+/// Saved carts management sheet ("Saved carts").
 class SquareSavedBasketsSheet extends StatelessWidget {
   const SquareSavedBasketsSheet({super.key});
 
@@ -143,7 +38,7 @@ class SquareSavedBasketsSheet extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SqModalHeader(
-                title: sw ? 'Kapu la sasa lina bidhaa' : 'Current sale not empty',
+                title: sw ? 'Kapu la sasa lina bidhaa' : 'Current cart not empty',
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
@@ -153,19 +48,19 @@ class SquareSavedBasketsSheet extends StatelessWidget {
                     Text(
                       sw
                           ? 'Changanya na mauzo ya sasa au yabadilishe?'
-                          : 'Merge this ticket with the current sale, or replace it?',
+                          : 'Merge this saved cart with the current sale, or replace it?',
                       style: SqText.rowSubtitle,
                     ),
                     const SizedBox(height: 16),
                     SqPrimaryPillButton(
                       label:
-                          sw ? 'Badilisha kapu la sasa' : 'Replace current sale',
+                          sw ? 'Badilisha kapu la sasa' : 'Replace current cart',
                       onPressed: () => Navigator.of(sheetCtx).pop('replace'),
                     ),
                     const SizedBox(height: 10),
                     SqSecondaryPillButton(
                       label:
-                          sw ? 'Changanya kwenye kapu' : 'Merge into current sale',
+                          sw ? 'Changanya kwenye kapu' : 'Merge into current cart',
                       onPressed: () => Navigator.of(sheetCtx).pop('merge'),
                     ),
                   ],
@@ -189,7 +84,7 @@ class SquareSavedBasketsSheet extends StatelessWidget {
           : sale.id;
       showSqToast(
         context,
-        sw ? 'Tiketi imerejeshwa ($label)' : 'Resumed ticket ($label)',
+        sw ? 'Kapu limerejeshwa ($label)' : 'Resumed cart ($label)',
       );
     }
   }
@@ -209,8 +104,8 @@ class SquareSavedBasketsSheet extends StatelessWidget {
         children: [
           SqModalHeader(
             title: sw
-                ? 'Tiketi wazi (${baskets.length})'
-                : 'Open tickets (${baskets.length})',
+                ? 'Makapu yaliyohifadhiwa (${baskets.length})'
+                : 'Saved carts (${baskets.length})',
           ),
           Expanded(
             child: baskets.isEmpty
@@ -224,7 +119,7 @@ class SquareSavedBasketsSheet extends StatelessWidget {
                         Text(
                           sw
                               ? 'Hakuna makapu yaliyohifadhiwa'
-                              : 'No open tickets',
+                              : 'No saved carts',
                           style: SqText.modalTitle,
                         ),
                       ],
@@ -267,7 +162,9 @@ class SquareSavedBasketsSheet extends StatelessWidget {
                               onPressed: () async {
                                 final ok = await showSqConfirmSheet(
                                   context,
-                                  title: sw ? 'Futa tiketi?' : 'Delete ticket?',
+                                  title: sw
+                                      ? 'Futa kapu?'
+                                      : 'Delete saved cart?',
                                   cancelLabel: sw ? 'Ghairi' : 'Cancel',
                                   confirmLabel: sw ? 'Futa' : 'Delete',
                                 );
@@ -275,7 +172,7 @@ class SquareSavedBasketsSheet extends StatelessWidget {
                                   store.deleteSuspendedSale(sale.id);
                                   showSqToast(
                                     context,
-                                    sw ? 'Tiketi imefutwa' : 'Ticket removed',
+                                    sw ? 'Kapu limefutwa' : 'Cart removed',
                                   );
                                 }
                               },

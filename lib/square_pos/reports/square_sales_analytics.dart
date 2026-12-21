@@ -223,7 +223,7 @@ class SquareSalesSnapshot {
     return s == 'voided' || s == 'returned' || s == 'cancelled';
   }
 
-  static DateTime? _parseOrderDate(CompletedOrder o) {
+  static DateTime? parseOrderDate(CompletedOrder o) {
     final direct = DateTime.tryParse(o.dateTime);
     if (direct != null) return direct.toLocal();
     if (o.date.trim().isNotEmpty) {
@@ -234,6 +234,28 @@ class SquareSalesSnapshot {
     }
     return null;
   }
+
+  /// Known gross profit across lines with positive recorded unit cost, or
+  /// `null` if reversed or no line has a recorded positive cost.
+  static double? orderKnownProfit(CompletedOrder order) {
+    if (order.isReversed || order.lines.isEmpty) return null;
+    final grossLines = order.lines.fold<double>(0.0, (s, l) => s + l.lineTotal);
+    final scale = grossLines > 0
+        ? (order.total / grossLines).clamp(0.0, 1.5)
+        : 1.0;
+    var hasKnownCost = false;
+    var profit = 0.0;
+    for (final l in order.lines) {
+      final unitCost = l.unitCost;
+      if (unitCost != null && unitCost > 0) {
+        hasKnownCost = true;
+        profit += (l.lineTotal * scale) - (unitCost * l.quantity);
+      }
+    }
+    return hasKnownCost ? profit : null;
+  }
+
+  static DateTime? _parseOrderDate(CompletedOrder o) => parseOrderDate(o);
 
   static DateFormat _safeFmt(String pattern, String locale) {
     try {

@@ -425,16 +425,16 @@ class SqText {
 
   static TextStyle get rowTitle => TextStyle(
         fontFamily: fontFamily,
-        fontSize: 15.5,
+        fontSize: 16,
         fontWeight: FontWeight.w500,
         letterSpacing: -0.15,
-        height: 1.25,
+        height: 1.3,
         color: SqColors.ink,
       );
 
   static TextStyle get rowAmount => TextStyle(
         fontFamily: fontFamily,
-        fontSize: 15.5,
+        fontSize: 16,
         fontWeight: FontWeight.w700,
         letterSpacing: -0.2,
         color: SqColors.ink,
@@ -443,19 +443,19 @@ class SqText {
 
   static TextStyle get rowSubtitle => TextStyle(
         fontFamily: fontFamily,
-        fontSize: 13,
+        fontSize: 14,
         fontWeight: FontWeight.w400,
         height: 1.3,
-        color: SqColors.inkMuted,
+        color: SqColors.inkSecondary,
         fontFeatures: _tabular,
       );
 
   static TextStyle get sectionLabel => TextStyle(
         fontFamily: fontFamily,
-        fontSize: 11.5,
+        fontSize: 12.5,
         fontWeight: FontWeight.w700,
-        letterSpacing: 0.7,
-        color: SqColors.inkMuted,
+        letterSpacing: 0.6,
+        color: SqColors.inkSecondary,
       );
 
   static TextStyle get keypadDigit => TextStyle(
@@ -468,7 +468,7 @@ class SqText {
 
   static TextStyle get label => TextStyle(
         fontFamily: fontFamily,
-        fontSize: 13,
+        fontSize: 14,
         fontWeight: FontWeight.w600,
         letterSpacing: -0.1,
         color: SqColors.ink,
@@ -477,17 +477,9 @@ class SqText {
 
   static TextStyle get caption => TextStyle(
         fontFamily: fontFamily,
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: FontWeight.w400,
-        color: SqColors.inkMuted,
+        color: SqColors.inkSecondary,
         fontFeatures: _tabular,
-      );
-
-  static TextStyle get navLabel => TextStyle(
-        fontFamily: fontFamily,
-        fontSize: 10.5,
-        fontWeight: FontWeight.w500,
-        letterSpacing: 0,
-        color: SqColors.inkMuted,
       );
 }

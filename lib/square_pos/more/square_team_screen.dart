@@ -1497,7 +1497,7 @@ class _ActivityStatBox extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: SqText.sectionLabel.copyWith(fontSize: 10)),
+          Text(label, style: SqText.sectionLabel.copyWith(fontSize: 12.5)),
           const SizedBox(height: 4),
           Text(
             value,

@@ -3,18 +3,13 @@ import 'package:provider/provider.dart';
 
 import '../../service/pos_local_store.dart';
 import '../core/square_core.dart';
-import '../more/square_online_store_screen.dart';
 import 'square_app_preferences_screen.dart';
 import 'square_business_profile_screen.dart';
-import 'square_data_settings_screen.dart';
 import 'square_locations_screen.dart';
-import 'square_receipt_settings_screen.dart';
-import 'square_register_settings_screen.dart';
 import 'square_security_settings_screen.dart';
 import 'square_settings_helpers.dart';
-import 'square_tax_settings_screen.dart';
 
-/// Square POS Mobile Settings directory — clean grouped navigation into focused pages.
+/// Square POS Mobile Settings directory — focused essentials for daily shops.
 class SquareSettingsScreen extends StatelessWidget {
   const SquareSettingsScreen({super.key});
 
@@ -28,13 +23,7 @@ class SquareSettingsScreen extends StatelessWidget {
     final store = context.watch<PosLocalStore>();
     final sw = store.languageCode == 'sw';
     final prefs = store.storePreferences;
-    final tax = store.taxSettings;
     final canManage = store.hasPermission('System Settings');
-    final checkoutViewLabel = switch (prefs.defaultCheckoutMode) {
-      'keypad' => sw ? 'Kikokotoo' : 'Keypad',
-      'favorites' => sw ? 'Vipendwa' : 'Favorites',
-      _ => sw ? 'Orodha' : 'Library',
-    };
 
     return Scaffold(
       backgroundColor: SqColors.canvas,
@@ -64,19 +53,6 @@ class SquareSettingsScreen extends StatelessWidget {
                         _push(context, const SquareBusinessProfileScreen()),
                   ),
                   SqRow(
-                    leading: Icon(SqIcons.onlineStore,
-                        size: 20, color: SqColors.ink),
-                    title: sw
-                        ? 'Duka Mtandaoni & Upatikanaji'
-                        : 'Online Store & Availability',
-                    subtitle: prefs.marketplaceEnabled
-                        ? '${store.storeAvailabilityStatus.label(sw)} · ${prefs.serviceArea}'
-                        : (sw ? 'Imefichwa mtandaoni' : 'Hidden online'),
-                    showChevron: true,
-                    onTap: () =>
-                        _push(context, const SquareOnlineStoreScreen()),
-                  ),
-                  SqRow(
                     leading: Icon(Icons.location_on_outlined,
                         size: 20, color: SqColors.ink),
                     title: sw ? 'Maduka / Matawi' : 'Locations',
@@ -85,48 +61,6 @@ class SquareSettingsScreen extends StatelessWidget {
                     showDivider: false,
                     showChevron: true,
                     onTap: () => _push(context, const SquareLocationsScreen()),
-                  ),
-                ],
-                SqSectionHeader(
-                  title: sw ? 'MAUZO NA RISITI' : 'POS & CHECKOUT',
-                  subtleBackground: true,
-                ),
-                SqRow(
-                  leading:
-                      Icon(SqIcons.register, size: 20, color: SqColors.ink),
-                  title: sw ? 'Rejista na Mauzo' : 'Register & Checkout',
-                  subtitle: canManage
-                      ? '${prefs.defaultRegisterName} · $checkoutViewLabel'
-                      : checkoutViewLabel,
-                  showDivider: canManage,
-                  showChevron: true,
-                  onTap: () =>
-                      _push(context, const SquareRegisterSettingsScreen()),
-                ),
-                if (canManage) ...[
-                  SqRow(
-                    leading: Icon(SqIcons.print, size: 20, color: SqColors.ink),
-                    title: sw ? 'Risiti na Printa' : 'Receipts & Printer',
-                    subtitle: prefs.thermalPrinterName.isNotEmpty
-                        ? prefs.thermalPrinterName
-                        : '${prefs.thermalPaperWidthMm}mm',
-                    showChevron: true,
-                    onTap: () =>
-                        _push(context, const SquareReceiptSettingsScreen()),
-                  ),
-                  SqRow(
-                    leading:
-                        Icon(SqIcons.discount, size: 20, color: SqColors.ink),
-                    title: sw ? 'Kodi (Taxes)' : 'Taxes',
-                    trailing: squareSettingValue(
-                      tax.enabled
-                          ? '${tax.taxLabel} ${tax.ratePercent.toStringAsFixed(0)}%'
-                          : (sw ? 'Imezimwa' : 'Off'),
-                    ),
-                    showDivider: false,
-                    showChevron: true,
-                    onTap: () =>
-                        _push(context, const SquareTaxSettingsScreen()),
                   ),
                 ],
                 SqSectionHeader(
@@ -143,15 +77,6 @@ class SquareSettingsScreen extends StatelessWidget {
                   onTap: () =>
                       _push(context, const SquareAppPreferencesScreen()),
                 ),
-                if (canManage)
-                  SqRow(
-                    leading:
-                        Icon(Icons.sync_rounded, size: 20, color: SqColors.ink),
-                    title: sw ? 'Data na nakala' : 'Data & backup',
-                    showChevron: true,
-                    onTap: () =>
-                        _push(context, const SquareDataSettingsScreen()),
-                  ),
                 SqRow(
                   leading: Icon(SqIcons.lock, size: 20, color: SqColors.ink),
                   title: sw ? 'Usalama na Kumbukumbu' : 'Security & Audit',

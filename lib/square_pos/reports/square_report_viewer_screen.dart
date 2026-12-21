@@ -12,12 +12,9 @@ import '../../ui/reports/pos_report_data.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/quantity_formatter.dart';
 import '../core/square_core.dart';
-import '../items/square_items_screen.dart';
 import '../more/square_accounting_pages.dart';
-import '../more/square_cash_drawer_screen.dart';
 import '../more/square_expenses_screen.dart';
 import '../more/square_suppliers_screen.dart';
-import '../settings/square_tax_settings_screen.dart';
 import 'square_report_chart_canvas.dart';
 import 'square_report_export.dart';
 
@@ -325,21 +322,11 @@ class _SquareReportViewerScreenState extends State<SquareReportViewerScreen> {
     Widget? target;
     late String label;
     switch (widget.report.data) {
-      case ReportData.cashUp:
-      case ReportData.shifts:
-      case ReportData.registers:
-        label = sw ? 'Fungua droo ya fedha' : 'Open cash drawer';
-        target = const SquareCashDrawerScreen();
       case ReportData.suppliers:
       case ReportData.supplierDetail:
       case ReportData.receivings:
         label = sw ? 'Simamia wasambazaji' : 'Manage suppliers';
         target = const SquareSuppliersScreen();
-      case ReportData.taxes:
-      case ReportData.salesTaxes:
-      case ReportData.taxCompliance:
-        label = sw ? 'Mipangilio ya kodi' : 'Tax settings';
-        target = const SquareTaxSettingsScreen();
       case ReportData.expenses:
       case ReportData.expenseDetail:
       case ReportData.expensePayments:
@@ -355,11 +342,6 @@ class _SquareReportViewerScreenState extends State<SquareReportViewerScreen> {
       case ReportData.reconciliation:
         label = sw ? 'Maridhiano ya benki' : 'Bank reconciliation';
         target = const SquareBankReconciliationScreen();
-      case ReportData.lowInventory:
-      case ReportData.outOfStock:
-      case ReportData.inventory:
-        label = sw ? 'Simamia stoo' : 'Manage items';
-        target = const SquareItemsScreen();
       default:
         return null;
     }
@@ -583,18 +565,18 @@ class _SquareReportViewerScreenState extends State<SquareReportViewerScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(SqIcons.calendar,
-                                size: 14, color: SqColors.ink),
+                                size: 16, color: SqColors.ink),
                             const SizedBox(width: 6),
                             Text(
                               _range == _ViewerRange.custom &&
                                       _customRange != null
                                   ? '${DateFormat('MMM d').format(_customRange!.start)}–${DateFormat('MMM d').format(_customRange!.end)}'
                                   : _rangeLabel(_range, sw),
-                              style: SqText.label.copyWith(fontSize: 12.5),
+                              style: SqText.label.copyWith(fontSize: 14),
                             ),
                             const SizedBox(width: 2),
                             Icon(SqIcons.chevronDown,
-                                size: 16, color: SqColors.inkMuted),
+                                size: 18, color: SqColors.inkSecondary),
                           ],
                         ),
                       ),
@@ -980,7 +962,7 @@ class _SquareReportViewerScreenState extends State<SquareReportViewerScreen> {
                                 ),
                             label: Text(
                               table.columns[i].label,
-                              style: SqText.label.copyWith(fontSize: 12.5),
+                              style: SqText.label.copyWith(fontSize: 13.5),
                             ),
                             onSort: (_, ascending) => setState(() {
                               _sortColumn = i;
@@ -1005,9 +987,9 @@ class _SquareReportViewerScreenState extends State<SquareReportViewerScreen> {
                                     ),
                                     style: (i < row.length && row[i] is num)
                                         ? SqText.rowAmount
-                                            .copyWith(fontSize: 13.5)
+                                            .copyWith(fontSize: 14.5)
                                         : SqText.rowTitle
-                                            .copyWith(fontSize: 13.5),
+                                            .copyWith(fontSize: 14.5),
                                   ),
                                 ),
                             ],

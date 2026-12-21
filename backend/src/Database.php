@@ -28,7 +28,7 @@ final class Database
     public function migrate(): void
     {
         $sql = file_get_contents(__DIR__ . '/../database/schema.sql');
-        $mysql = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+        $mysql = $this->isMysql();
         foreach (explode(';', $sql) as $statement) {
             if (trim($statement) !== '') {
                 $this->pdo->exec($statement . ($mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin' : ''));

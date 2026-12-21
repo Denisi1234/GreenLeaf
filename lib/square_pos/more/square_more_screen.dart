@@ -2,27 +2,28 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../service/marketplace_merchant_service.dart';
 import '../../service/pos_local_store.dart';
 import '../../ui/widgets/app_image.dart';
-import '../auth/square_setup_guide_sheet.dart';
 import '../core/square_core.dart';
 import '../customers/square_customers_screen.dart';
 import '../settings/square_business_profile_screen.dart';
 import '../settings/square_settings_screen.dart';
 import '../shell/square_quick_switch_sheet.dart';
 import 'square_accounting_screen.dart';
-import 'square_cash_drawer_screen.dart';
 import 'square_expenses_screen.dart';
-import 'square_online_store_screen.dart';
 import 'square_suppliers_screen.dart';
 import 'square_team_screen.dart';
 
 class SquareMoreScreen extends StatefulWidget {
-  const SquareMoreScreen({super.key, this.onLaunchUrl});
+  const SquareMoreScreen({
+    super.key,
+    this.onLaunchUrl,
+    this.showBack = false,
+  });
 
   /// Optional external URL launcher override for tests.
   final Future<bool> Function(Uri uri)? onLaunchUrl;
+  final bool showBack;
 
   @override
   State<SquareMoreScreen> createState() => _SquareMoreScreenState();
@@ -97,7 +98,6 @@ class _SquareMoreScreenState extends State<SquareMoreScreen> {
         : store.activeStoreName.trim();
     final storeName =
         rawName.isNotEmpty ? rawName : (sw ? 'Duka Langu' : 'My Store');
-    final openShift = store.openShift;
     final currentRole = store.currentUser == null
         ? null
         : store.staffRoleById(store.currentUser!.roleId);
@@ -108,14 +108,12 @@ class _SquareMoreScreenState extends State<SquareMoreScreen> {
     final canManagePayments = store.hasPermission('Manage Payments');
     final canManageSettings = store.hasPermission('System Settings');
     final debtorCount = canManagePayments ? store.debtorCount : 0;
-    final setupDone = SquareSetupGuideSheet.completedCount(store);
-    const setupTotal = SquareSetupGuideSheet.totalMilestones;
 
     return Scaffold(
       backgroundColor: SqColors.canvas,
       body: Column(
         children: [
-          SqTopBar(title: sw ? 'Zaidi' : 'More'),
+          SqTopBar(title: sw ? 'Zaidi' : 'More', showBack: widget.showBack),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.only(bottom: 32),
@@ -166,32 +164,6 @@ class _SquareMoreScreenState extends State<SquareMoreScreen> {
                       : null,
                 ),
 
-                // Connected Online Store & Availability Row (clean monochrome style)
-                AnimatedBuilder(
-                  animation: MarketplaceMerchantService.instance,
-                  builder: (context, _) {
-                    final avail = store.storeAvailabilityStatus;
-                    final online = store.storePreferences.marketplaceEnabled;
-                    final pending =
-                        MarketplaceMerchantService.instance.pendingCount;
-                    final statusSummary = !online
-                        ? (sw ? 'Imefichwa mtandaoni' : 'Hidden online')
-                        : '${avail.label(sw)} · ${store.onlineListedCount} ${sw ? 'bidhaa' : 'items'}${pending > 0 ? ' · $pending ${sw ? 'oda' : 'orders'}' : ''}';
-                    return SqRow(
-                      minHeight: 56,
-                      leading: Icon(
-                        SqIcons.onlineStore,
-                        size: 21,
-                        color: SqColors.ink,
-                      ),
-                      title: sw ? 'Duka Mtandaoni' : 'Online Store',
-                      subtitle: statusSummary,
-                      showChevron: true,
-                      onTap: () => _push(const SquareOnlineStoreScreen()),
-                    );
-                  },
-                ),
-
                 if (!isCurrentAdmin &&
                     (store.staffMembers.length > 1 || store.hasAnyStaffPins))
                   SqRow(
@@ -204,50 +176,6 @@ class _SquareMoreScreenState extends State<SquareMoreScreen> {
                         : null,
                     showChevron: true,
                     onTap: () => SquareQuickSwitchSheet.show(context),
-                  ),
-
-                if (canManagePayments)
-                  SqRow(
-                    minHeight: 52,
-                    showDivider: openShift == null,
-                    leading: Container(
-                      width: 9,
-                      height: 9,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: openShift != null
-                            ? SqColors.positiveFg
-                            : SqColors.inkMuted,
-                      ),
-                    ),
-                    title: openShift != null
-                        ? '${openShift.register} · ${sw ? 'Zamu wazi' : 'Shift open'}'
-                        : (sw ? 'Hakuna zamu iliyo wazi' : 'Drawer closed'),
-                    trailing: Text(
-                      openShift != null
-                          ? (sw ? 'Simamia' : 'Manage')
-                          : (sw ? 'Anza' : 'Start'),
-                      style: SqText.rowAmount.copyWith(
-                        fontSize: 13.5,
-                        color: SqColors.accentBlue,
-                      ),
-                    ),
-                    showChevron: true,
-                    onTap: () => _push(const SquareCashDrawerScreen()),
-                  ),
-
-                // Setup Guide row (shown until all 4 milestones are done)
-                if (canManageSettings && setupDone < setupTotal)
-                  SqRow(
-                    leading: Icon(Icons.checklist_rounded,
-                        size: 20, color: SqColors.ink),
-                    title: sw ? 'Mwongozo wa kuanza' : 'Setup Guide',
-                    trailing: Text(
-                      '$setupDone / $setupTotal',
-                      style: SqText.rowSubtitle,
-                    ),
-                    showChevron: true,
-                    onTap: () => SquareSetupGuideSheet.show(context),
                   ),
 
                 // 2. Daily Merchant Operations
